@@ -13,8 +13,10 @@
 import type {
   AskUserOption,
   EventUsage,
+  JobDeliveredItem,
   NoticeEvent,
   StatusEvent,
+  ToolCallPromotedEvent,
 } from "@minimal-agent/core/sdk/events"
 
 /** Response headers of the UI message stream protocol (SSE, version 1). */
@@ -83,6 +85,36 @@ export interface AskUserData {
 }
 
 /**
+ * Payload of a `data-background` part: a running tool call moved to the
+ * background (background promotion design 11.1). The part has the id of the
+ * tool call, so a part for the same call replaces the first. It follows the
+ * tool part of the call. The handle `tool_result` of the call closes that tool
+ * part right after it. A client shows the call as backgrounded from this part
+ * and does not read the handle text for it.
+ */
+export interface BackgroundData {
+  /** The `tool_use` id of the promoted call (the id of the tool part). */
+  toolCallId: string
+  /** The tool name. */
+  tool: string
+  /** The job that owns the call now, for example `j7`. */
+  jobId: string
+  /** Who asked for the promote. */
+  trigger: ToolCallPromotedEvent["trigger"]
+}
+
+/**
+ * Payload of a `data-job` part: one job result that core delivered to the
+ * model (`job_delivered`, one part per item). It is core's item unchanged. When
+ * `text` is over the cap of the adapter, the adapter cuts it and sets
+ * `textTruncated`. The full text stays in the event log.
+ */
+export interface JobData extends JobDeliveredItem {
+  /** The adapter cut `text` to its cap. Absent when `text` is whole. */
+  textTruncated?: true
+}
+
+/**
  * The data part types of the chat stream, keyed by name without the `data-`
  * prefix. The frontend passes this to `UIMessage<unknown, ChatDataTypes>`.
  */
@@ -91,6 +123,8 @@ export type ChatDataTypes = {
   notice: NoticeData
   status: StatusData
   "ask-user": AskUserData
+  background: BackgroundData
+  job: JobData
 }
 
 /**
@@ -133,5 +167,7 @@ export type UiMessageChunk =
   | { type: "data-notice"; data: NoticeData }
   | { type: "data-status"; data: StatusData; transient: true }
   | { type: "data-ask-user"; id: string; data: AskUserData }
+  | { type: "data-background"; id: string; data: BackgroundData }
+  | { type: "data-job"; id: string; data: JobData }
   | { type: "error"; errorText: string }
   | { type: "finish"; finishReason?: UiFinishReason }

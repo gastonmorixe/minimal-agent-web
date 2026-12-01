@@ -30,8 +30,21 @@
  * | `block_stopped` thinking  | `reasoning-end`                                    |
  * | `block_started`/`stopped` text | nothing (the deltas open it, `item_completed` closes it) |
  * | `notice`                  | `data-notice`                                      |
+ * | `tool_call_promoted`      | `data-background` (id = call id), after the tool part |
+ * | `job_delivered`           | one `data-job` per item (id = `job:<jobId>`)       |
+ * | `job_settled`, `job_pending`, `job_hold`, `job_wait` | nothing (event log only) |
  * | `error`                   | `error` (`errorText`)                              |
  * | `run_finished`, run end   | `finish` (then `data: [DONE]`, added by `sse.ts`)  |
+ *
+ * Background jobs (background promotion design 7.7 and 11.1). Core emits these
+ * kinds only when a background provider is loaded, so a session with none
+ * gets the same stream as before. `tool_call_promoted` comes before the handle
+ * `tool_result`, which closes the tool part as usual. The `data-background`
+ * part tells a client that the call is a job now, so it need not read the
+ * handle text. `job_delivered` is the one job event that belongs to a turn: it
+ * is the job line of the history. `job_settled`, `job_pending`, `job_hold` and
+ * `job_wait` can fire outside a run, so they have no place in a message. They
+ * reach a client through the event log only (`/events`).
  *
  * Core has no run start or run end event, so the host sends `run_started`
  * and `run_ended` itself (`run_finished` ends the UI message at `finish`,
@@ -73,9 +86,13 @@
  * @module chat-stream/adapter
  */
 
-import type { AgentEvent, TurnCompletedEvent } from "@minimal-agent/core/sdk/events"
+import type {
+  AgentEvent,
+  JobDeliveredItem,
+  TurnCompletedEvent,
+} from "@minimal-agent/core/sdk/events"
 
-import type { UiFinishReason, UiMessageChunk } from "./chunks.ts"
+import type { JobData, UiFinishReason, UiMessageChunk } from "./chunks.ts"
 
 /** Core's canonical stop reason, as `turn_completed` reports it. */
 type StopReason = NonNullable<TurnCompletedEvent["stopReason"]>
@@ -311,6 +328,37 @@ function mapAgentEvent(draft: Draft, event: AgentEvent, chunks: UiMessageChunk[]
     case "notice":
       chunks.push({ type: "data-notice", data: event.notice })
       return
+    case "tool_call_promoted":
+      // Before the handle `tool_result`, which closes the tool part. The data
+      // part has the call id, so a repeat replaces it.
+      openStep(draft, chunks)
+      ensureTool(draft, chunks, event.id, event.tool)
+      chunks.push({
+        type: "data-background",
+        id: event.id,
+        data: {
+          toolCallId: event.id,
+          tool: event.tool,
+          jobId: event.jobId,
+          trigger: event.trigger,
+        },
+      })
+      return
+    case "job_delivered":
+      // No `openStep`, like `notice`: a run that only delivers job results
+      // starts with this event, and the first turn opens the step.
+      for (const item of event.items) {
+        chunks.push({ type: "data-job", id: `job:${item.jobId}`, data: jobData(item) })
+      }
+      return
+    case "job_settled":
+    case "job_pending":
+    case "job_hold":
+    case "job_wait":
+      // These can fire with no run active (an idle session), so they have no
+      // message to join. The event log carries them. A client folds them from
+      // `/events`. Nothing for the turn stream.
+      return
     case "error":
       closeText(draft, chunks)
       closeReasoning(draft, chunks)
@@ -332,6 +380,12 @@ function textDelta(draft: Draft, chunks: UiMessageChunk[], id: string, text: str
   }
   chunks.push({ type: "text-delta", id, delta: text })
   draft.streamedText = true
+}
+
+/** The data of a `data-job` part: core's item, with `text` cut at {@link TOOL_TEXT_CAP}. */
+function jobData(item: JobDeliveredItem): JobData {
+  if (item.text.length <= TOOL_TEXT_CAP) return { ...item }
+  return { ...item, text: item.text.slice(0, TOOL_TEXT_CAP), textTruncated: true }
 }
 
 /** The text of a `retry-boundary` event: the stall marker core used to stream. */

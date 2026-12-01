@@ -361,6 +361,103 @@ const BUFFERED_CONTINUATION: GoldenRun = {
   ]),
 }
 
+/**
+ * A tool call that the user moves to the background, then the run ends.
+ * Synthetic: it needs a background provider (design 7.7). The order is the
+ * core order: `tool_call`, `tool_call_promoted`, then the handle `tool_result`
+ * (annotation `promoted`). `job_settled` can follow in the same run.
+ */
+const PROMOTE_TURN: GoldenRun = {
+  name: "promote-turn",
+  inputs: run("msg-promote", [
+    { type: "turn_started", turn: 1 },
+    { type: "item_started", itemType: "tool_use", id: "toolu_03", toolName: "Bash" },
+    { type: "item_completed", itemType: "tool_use", id: "toolu_03", text: "Bash" },
+    {
+      type: "tool_call",
+      callId: "toolu_03",
+      toolName: "Bash",
+      input: { command: "npm test" },
+      inputSummary: "npm test",
+    },
+    { type: "tool_call_promoted", id: "toolu_03", tool: "Bash", jobId: "j7", trigger: "user" },
+    {
+      type: "tool_result",
+      id: "toolu_03",
+      name: "Bash",
+      isError: false,
+      inputSummary: "npm test",
+      outputSummary: "Moved to the background as job j7.",
+      annotations: [{ kind: "promoted", attrs: { jobId: "j7", trigger: "user" } }],
+      durationMs: 3,
+    },
+    {
+      type: "job_settled",
+      jobId: "j7",
+      callId: "toolu_03",
+      tool: "Bash",
+      title: "npm test",
+      status: "done",
+      exitCode: 0,
+      durationMs: 4200,
+    },
+    {
+      type: "turn_completed",
+      turn: 1,
+      stopReason: "tool_use",
+      usage: { inputTokens: 40, outputTokens: 11 },
+    },
+    { type: "run_finished", outcome: "completed" },
+  ]),
+}
+
+/**
+ * A run that only delivers job results: it starts with `job_delivered`, with
+ * no `user_message`. Synthetic, like {@link PROMOTE_TURN}.
+ */
+const JOB_DELIVERY_TURN: GoldenRun = {
+  name: "job-delivery-turn",
+  inputs: run("msg-job", [
+    {
+      type: "job_delivered",
+      items: [
+        {
+          jobId: "j7",
+          callId: "toolu_03",
+          tool: "Bash",
+          title: "npm test",
+          status: "done",
+          exitCode: 0,
+          durationMs: 4200,
+          text: "<job-result id=j7>12 passed</job-result>",
+          fitted: false,
+        },
+        {
+          jobId: "j8",
+          tool: "Bash",
+          title: "npm run lint",
+          status: "failed",
+          exitCode: 1,
+          durationMs: 900,
+          text: "<job-result id=j8>3 errors</job-result>",
+          fitted: true,
+        },
+      ],
+    },
+    { type: "turn_started", turn: 1 },
+    { type: "text_delta", id: "1:text", text: "The tests passed. Lint failed." },
+    { type: "item_started", itemType: "text", id: "1:0" },
+    { type: "item_completed", itemType: "text", id: "1:0", text: "The tests passed. Lint failed." },
+    {
+      type: "turn_completed",
+      turn: 1,
+      stopReason: "end_turn",
+      usage: { inputTokens: 60, outputTokens: 9 },
+    },
+    { type: "run_finished", outcome: "completed" },
+  ]),
+}
+
 /** Every golden run. */
 export const GOLDEN_RUNS: readonly GoldenRun[] = [
   TEXT_TURN,
@@ -373,4 +470,6 @@ export const GOLDEN_RUNS: readonly GoldenRun[] = [
   RETRY_TURN,
   QUOTA_TURN,
   BUFFERED_CONTINUATION,
+  PROMOTE_TURN,
+  JOB_DELIVERY_TURN,
 ]

@@ -1,0 +1,22 @@
+data: {"type":"start","messageId":"msg-job"}
+
+data: {"type":"data-job","id":"job:j7","data":{"jobId":"j7","callId":"toolu_03","tool":"Bash","title":"npm test","status":"done","exitCode":0,"durationMs":4200,"text":"<job-result id=j7>12 passed</job-result>","fitted":false}}
+
+data: {"type":"data-job","id":"job:j8","data":{"jobId":"j8","tool":"Bash","title":"npm run lint","status":"failed","exitCode":1,"durationMs":900,"text":"<job-result id=j8>3 errors</job-result>","fitted":true}}
+
+data: {"type":"start-step"}
+
+data: {"type":"text-start","id":"1:text"}
+
+data: {"type":"text-delta","id":"1:text","delta":"The tests passed. Lint failed."}
+
+data: {"type":"text-end","id":"1:text"}
+
+data: {"type":"data-usage","data":{"kind":"turn","turn":1,"usage":{"inputTokens":60,"outputTokens":9}}}
+
+data: {"type":"finish-step"}
+
+data: {"type":"finish","finishReason":"stop"}
+
+data: [DONE]
+

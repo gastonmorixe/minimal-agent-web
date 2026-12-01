@@ -9,7 +9,11 @@
  *
  * Runs: a run starts at its `user_message` entry (or, without one, at the
  * first event after the previous run) and ends at its `run_finished`. A
- * `user_message` also ends a run that is still open. The assistant message
+ * `user_message` also ends a run that is still open. A job event that can fire
+ * with no run active (`job_settled`, `job_pending`, `job_hold`, `job_wait`)
+ * never opens a run: with no run open it is skipped, so an idle job result
+ * gives no empty assistant message. `job_delivered` can start a run (a run that
+ * only delivers job results has no `user_message`). The assistant message
  * of a run has the id `msg-<seq of the run's first entry>`, and a backend
  * uses the same id for the live stream ({@link assistantMessageId}).
  *
@@ -17,6 +21,7 @@
  */
 
 import type { SessionEntry } from "@minimal-agent/core"
+import type { AgentEvent } from "@minimal-agent/core/sdk/events"
 
 import {
   type ChatStreamInput,
@@ -47,6 +52,14 @@ export function assistantMessageId(seq: number): string {
 export function userMessageId(seq: number): string {
   return `user-${seq}`
 }
+
+/** The job events that can fire outside a run. With no run open they join no message. */
+const IDLE_JOB_EVENTS: ReadonlySet<AgentEvent["type"]> = new Set<AgentEvent["type"]>([
+  "job_settled",
+  "job_pending",
+  "job_hold",
+  "job_wait",
+])
 
 interface OpenRun {
   message: Extract<HistoryMessage, { role: "assistant" }>
@@ -86,6 +99,7 @@ export function historyFromEntries(entries: Iterable<SessionEntry>): HistoryMess
       run = openRun(messages, entry.seq)
       continue
     }
+    if (run === null && IDLE_JOB_EVENTS.has(event.type)) continue
     run ??= openRun(messages, entry.seq)
     feed(run, { kind: "event", event })
     if (event.type === "run_finished") run = null

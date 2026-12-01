@@ -208,6 +208,40 @@ describe("AI SDK compatibility", () => {
     ])
   })
 
+  test("a promoted call decodes to its tool part and one data-background part", async () => {
+    const { message, errors } = await decode("promote-turn")
+    expect(errors).toEqual([])
+    expect(message?.parts).toMatchObject([
+      { type: "step-start" },
+      {
+        type: "dynamic-tool",
+        toolName: "Bash",
+        toolCallId: "toolu_03",
+        state: "output-available",
+        input: { command: "npm test" },
+        output: { isError: false, summary: "Moved to the background as job j7." },
+      },
+      {
+        type: "data-background",
+        id: "toolu_03",
+        data: { toolCallId: "toolu_03", tool: "Bash", jobId: "j7", trigger: "user" },
+      },
+      { type: "data-usage", data: { turn: 1 } },
+    ])
+  })
+
+  test("a run that delivers job results decodes to one data-job part per item, before the text", async () => {
+    const { message, errors } = await decode("job-delivery-turn")
+    expect(errors).toEqual([])
+    expect(message?.parts).toMatchObject([
+      { type: "data-job", id: "job:j7", data: { jobId: "j7", status: "done", fitted: false } },
+      { type: "data-job", id: "job:j8", data: { jobId: "j8", status: "failed", fitted: true } },
+      { type: "step-start" },
+      { type: "text", text: "The tests passed. Lint failed.", state: "done" },
+      { type: "data-usage", data: { turn: 1 } },
+    ])
+  })
+
   test("a preflight ask decodes to one data-ask-user part with its options", async () => {
     const { message, errors } = await decode("ask-turn")
     expect(errors).toEqual([])

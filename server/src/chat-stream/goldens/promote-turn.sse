@@ -1,0 +1,20 @@
+data: {"type":"start","messageId":"msg-promote"}
+
+data: {"type":"start-step"}
+
+data: {"type":"tool-input-available","toolCallId":"toolu_03","toolName":"Bash","input":null,"dynamic":true}
+
+data: {"type":"tool-input-available","toolCallId":"toolu_03","toolName":"Bash","input":{"command":"npm test"},"dynamic":true}
+
+data: {"type":"data-background","id":"toolu_03","data":{"toolCallId":"toolu_03","tool":"Bash","jobId":"j7","trigger":"user"}}
+
+data: {"type":"tool-output-available","toolCallId":"toolu_03","output":{"isError":false,"summary":"Moved to the background as job j7.","durationMs":3},"dynamic":true}
+
+data: {"type":"data-usage","data":{"kind":"turn","turn":1,"usage":{"inputTokens":40,"outputTokens":11}}}
+
+data: {"type":"finish-step"}
+
+data: {"type":"finish","finishReason":"tool-calls"}
+
+data: [DONE]
+

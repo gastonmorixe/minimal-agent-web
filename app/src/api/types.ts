@@ -172,12 +172,51 @@ export interface NoticeData {
   [key: string]: unknown
 }
 
+/** Payload of a `data-background` part: the tool call of this id moved to the background. */
+export interface BackgroundData {
+  /** The `tool_use` id (the id of the tool part). */
+  toolCallId: string
+  tool: string
+  /** The job that owns the call now, for example `j7`. */
+  jobId: string
+  trigger: "user" | "policy" | "model"
+}
+
+/**
+ * How a job ended. Core's `JobEndStatus` is `done`, `failed`, `timedout`,
+ * `stopped` or `lost`. It is loosened to `string` so an added status still decodes.
+ */
+export type JobStatus = string
+
+/** One job result that core gave to the model (core's `JobDeliveredItem`). */
+export interface JobDeliveredItem {
+  jobId: string
+  callId?: string
+  tool: string
+  title: string
+  status: JobStatus
+  exitCode?: number
+  durationMs: number
+  /** The exact text that the model got for this job. */
+  text: string
+  /** Core cut the result to fit the context. */
+  fitted: boolean
+}
+
+/** Payload of a `data-job` part: one delivered job result. */
+export interface JobData extends JobDeliveredItem {
+  /** The server cut `text`. Absent when `text` is whole. */
+  textTruncated?: true
+}
+
 /** The data parts of the chat stream, keyed without the `data-` prefix. */
 export type ChatDataTypes = {
   usage: UsageData
   notice: NoticeData
   status: StatusData
   "ask-user": AskUserData
+  background: BackgroundData
+  job: JobData
 }
 
 /** A chat message as `useChat` holds it. */
@@ -232,6 +271,51 @@ export interface DiagnosticData {
 export interface EventData {
   type: string
   [key: string]: unknown
+}
+
+/**
+ * The job events of the session event log (background promotion design 7.7
+ * and 11.1): the kinds that can fire with no run active, and the delivery of
+ * a job result. Core logs them as `ch: "event"` entries like every other kind,
+ * and the server sends them unchanged. {@link jobEvent} is the typed view.
+ */
+export type JobEvent =
+  | {
+      type: "job_settled"
+      jobId: string
+      callId?: string
+      tool: string
+      title: string
+      status: JobStatus
+      exitCode?: number
+      durationMs: number
+    }
+  | { type: "job_pending"; jobIds: string[] }
+  | { type: "job_delivered"; items: JobDeliveredItem[] }
+  | { type: "job_hold"; held: number }
+  | { type: "job_wait"; running: string[]; waitedMs: number; ts: number }
+
+/** The `type` of every {@link JobEvent}. */
+export const JOB_EVENT_TYPES: readonly JobEvent["type"][] = [
+  "job_settled",
+  "job_pending",
+  "job_delivered",
+  "job_hold",
+  "job_wait",
+]
+
+/**
+ * True when the event data is a job event. It checks the `type` only: the app
+ * reads the fields it needs and ignores what it does not know, as for every
+ * event kind.
+ */
+export function isJobEventData(data: EventData): data is JobEvent {
+  return JOB_EVENT_TYPES.some((type) => type === data.type)
+}
+
+/** The job event of an entry, or `null` for any other entry. */
+export function jobEvent(entry: SessionEntry): JobEvent | null {
+  return entry.ch === "event" && isJobEventData(entry.data) ? entry.data : null
 }
 
 /** One entry of the session event log (spec 2.4). */
