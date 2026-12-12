@@ -124,7 +124,13 @@ function writePaste(dir: string, sid: string, id: string, text: string): void {
   writeFileSync(join(filesDir, `${id}.txt`), text, { mode: 0o600 })
 }
 
-describe("paste plugin in the web host", () => {
+/**
+ * True when the plugins checkout has each real plugin. A standalone clone (the
+ * `pins:verify` check) has no checkout next to it, so the tests skip there.
+ */
+const PLUGINS_PRESENT = REAL_PLUGINS.every((id) => existsSync(join(PLUGINS_DIR, id)))
+
+describe.skipIf(!PLUGINS_PRESENT)("paste plugin in the web host", () => {
   test("with a persist dir, a ref in a web turn expands to the file text", async () => {
     const web = await bootWeb("pastep", true)
     expect(web.host.loader.loadedPluginIds()).toContain("paste")
