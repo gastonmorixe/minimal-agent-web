@@ -63,7 +63,8 @@ test("a model change during a wait of one hour: the same turn continues on the n
 
   await send(page, "go")
   // Each request of this model fails with a Retry-After of one hour: the turn waits.
-  await expect(page.getByTestId("status-line")).toContainText("Retrying")
+  // A Retry-After above 300 s is a quota wait, so the status line names the reset time.
+  await expect(page.getByTestId("status-line")).toContainText("Waiting for the quota to reset at")
   expect((await readSession(request, id)).status).toBe("running")
 
   // The control is active during the turn. Pick the model that answers.

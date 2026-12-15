@@ -464,15 +464,24 @@ describe("a switch while a turn waits", () => {
       for await (const event of handle.events) events.push(event)
     })()
 
-    // The turn waits: a status event with the wait of one hour.
-    const waiting = (): AgentEvent | undefined =>
-      events.find((e) => e.type === "status" && e.phase === "retrying")
+    // The turn waits: a status event with the wait of one hour. A Retry-After
+    // above 300 s is a quota wait, so the event has the reset time.
+    const waiting = (): Extract<AgentEvent, { type: "status" }> | undefined =>
+      events.find(
+        (e): e is Extract<AgentEvent, { type: "status" }> =>
+          e.type === "status" && e.phase === "waiting_for_quota",
+      )
     const t0 = Date.now()
-    while (waiting() === undefined) {
+    let wait = waiting()
+    while (wait === undefined) {
       if (Date.now() - t0 > 10_000) throw new Error(`no wait: ${JSON.stringify(events)}`)
       await Bun.sleep(5)
+      wait = waiting()
     }
-    expect(waiting()).toMatchObject({ nextDelayMs: STUB_LIMITED_RETRY_AFTER_MS })
+    expect(wait.resetAt).toBeGreaterThan(t0)
+    // The delay is the time to resetAt, so it can be some ms less than the Retry-After.
+    expect(wait.nextDelayMs).toBeGreaterThan(STUB_LIMITED_RETRY_AFTER_MS - 5_000)
+    expect(wait.nextDelayMs).toBeLessThanOrEqual(STUB_LIMITED_RETRY_AFTER_MS)
     expect((await backend.getSession(session.id))?.status).toBe("running")
 
     // A busy session is not refused: this is the purpose of the route.
