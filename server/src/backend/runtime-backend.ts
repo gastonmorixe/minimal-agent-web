@@ -208,6 +208,34 @@ interface SessionState {
   session: Session
   /** The target changes of this session run one after the other. */
   targetQueue: Promise<unknown>
+  /** The text of one `prompt.inject` wake that came while a turn ran. The latest text wins. */
+  pendingWake?: string
+  /** Settles after the core session of the last turn is free for a new run. */
+  runDone?: Promise<unknown>
+}
+
+/**
+ * The `sessionId` and blank-free `text` of a `prompt.inject` payload, or
+ * `undefined`. Only a sub-agent wake starts a web turn: its `source` starts
+ * with `subagent` (`subagent:A3`, `subagents:mailbox`, `subagents:wave`). A
+ * peer message (intercom) or a timer must not start a paid turn here.
+ */
+function injectTarget(payload: unknown): { sessionId: string; text: string } | undefined {
+  if (typeof payload !== "object" || payload === null) return undefined
+  const sessionId: unknown = Reflect.get(payload, "sessionId")
+  const text: unknown = Reflect.get(payload, "text")
+  const source: unknown = Reflect.get(payload, "source")
+  if (typeof source !== "string" || !source.startsWith("subagent")) return undefined
+  if (typeof sessionId !== "string" || sessionId.length === 0) return undefined
+  if (typeof text !== "string" || text.trim().length === 0) return undefined
+  return { sessionId, text }
+}
+
+/** Read an event stream to the end, so a run that no client reads is not held. */
+async function drain(events: AsyncIterable<unknown>): Promise<void> {
+  for await (const _ of events) {
+    // Nothing to do: the session log keeps every entry for the SSE stream.
+  }
 }
 
 function titleFrom(text: string): string {
@@ -365,6 +393,8 @@ export class RuntimeBackend implements SessionBackend {
   /** See {@link RuntimeBackendOptions.liveSessionIds}. */
   private readonly liveSessionIds: Set<string>
   private readonly version: string
+  /** Removes the `prompt.inject` listener. Set only with a host. */
+  private readonly disposeInject: (() => void) | undefined
 
   /**
    * Create the backend. It starts with no sessions.
@@ -385,6 +415,14 @@ export class RuntimeBackend implements SessionBackend {
     this.retryCeilingMs = options.retryCeilingMs ?? DEFAULT_RETRY_CEILING_MS
     this.now = options.now ?? Date.now
     this.version = options.version ?? ""
+    // A plugin (the sub-agents supervisor) emits `prompt.inject` with the id of
+    // the lead session to wake it. A payload with no id is for a one-session
+    // host (the CLI REPL), so it starts no run here. `MA_WEB_NO_INJECT=1`
+    // turns the wake off: a wake runs a paid turn with no user action.
+    this.disposeInject =
+      process.env.MA_WEB_NO_INJECT === "1"
+        ? undefined
+        : options.host?.loader.bus().on("prompt.inject", (ctx) => this.onInject(ctx.payload))
   }
 
   /** What {@link SessionBackend.models} returns: model rows plus stored credentials. */
@@ -564,13 +602,64 @@ export class RuntimeBackend implements SessionBackend {
         else if (entry.data.type === "run_finished") {
           state.status = "idle"
           unsubscribe()
+          if (state.pendingWake !== undefined) this.wakeAfterRun(id, state)
         }
       },
       { fromSeq: startSeq },
     )
 
-    const events = state.session.run(input.text, { emitDeltas: true })
+    let events: ReturnType<Session["run"]>
+    try {
+      events = state.session.run(input.text, { emitDeltas: true })
+    } catch (error) {
+      // The core session still ends the run before (its `run_finished` is out,
+      // its generator is not done yet), or it is closed. Undo the start.
+      unsubscribe()
+      state.runs--
+      state.status = "idle"
+      return Promise.reject(
+        new BackendError("busy", error instanceof Error ? error.message : String(error)),
+      )
+    }
+    state.runDone = events.result.catch(() => undefined)
     return Promise.resolve({ messageId: assistantMessageId(startSeq), events: eventsOnly(events) })
+  }
+
+  /** The `prompt.inject` listener (spec 60, D3). See {@link injectTarget} for what it ignores. */
+  private onInject(payload: unknown): void {
+    const target = injectTarget(payload)
+    if (target === undefined) return
+    const state = this.sessions.get(target.sessionId)
+    if (state === undefined) return
+    if (state.status === "idle") this.wake(target.sessionId, state, target.text)
+    else state.pendingWake = target.text
+  }
+
+  /**
+   * Start a wake turn and read its events in the background. When the core
+   * session is not free yet, keep the text and try one more time after the
+   * last run is done. A second refusal (a closed session) drops the wake.
+   */
+  private wake(id: string, state: SessionState, text: string, retry = true): void {
+    this.startTurn(id, { text }).then(
+      (handle) => drain(handle.events),
+      () => {
+        if (!retry) return
+        // Keep the text, unless a newer one came.
+        state.pendingWake ??= text
+        this.wakeAfterRun(id, state, false)
+      },
+    )
+  }
+
+  /** After the current run is fully done, start one turn with the pending wake text. */
+  private wakeAfterRun(id: string, state: SessionState, retry = true): void {
+    void (state.runDone ?? Promise.resolve()).then(() => {
+      const text = state.pendingWake
+      if (text === undefined || state.status !== "idle" || !this.sessions.has(id)) return
+      state.pendingWake = undefined
+      this.wake(id, state, text, retry)
+    })
   }
 
   /** Subscribe to a session's log. */
@@ -598,6 +687,7 @@ export class RuntimeBackend implements SessionBackend {
 
   /** Close the runtime: every open session stops. */
   close(): void {
+    this.disposeInject?.()
     this.runtime.close()
     this.liveSessionIds.clear()
   }
