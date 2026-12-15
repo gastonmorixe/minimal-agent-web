@@ -41,6 +41,8 @@ function session(): SessionEntry[] {
     diag(4, "transport.retry"),
     ev({ type: "quota", provider: "fake", used: 100, limit: 100, resetAt: 5000 }),
     ev({ type: "status", phase: "waiting_for_quota", resetAt: 5000 }),
+    // A heartbeat of the same wait (each 30 s): it adds no wait row.
+    ev({ type: "status", phase: "waiting_for_quota", resetAt: 5000, heartbeat: true }),
     ev({ type: "item_completed", itemType: "tool_use", id: "c1", text: "Bash" }),
     ev({
       type: "ask_user",
@@ -124,7 +126,7 @@ describe("buildTrace", () => {
     expect(tools[1]).toMatchObject({ callId: "c2", state: "error", durationMs: 10 })
   })
 
-  test("records retries, quota waits, and asks in the round", () => {
+  test("records retries, quota waits, and asks in the round (a heartbeat adds no row)", () => {
     const waits = model.runs[0]?.rounds[0]?.waits ?? []
     expect(waits.map((wait) => wait.kind)).toEqual(["retry", "quota", "quota", "ask"])
     expect(waits[0]).toMatchObject({ attempt: 1, nextDelayMs: 1000, cause: "overloaded" })

@@ -327,6 +327,9 @@ class Folder {
   }
 
   private status(seq: number, ts: number, data: EventData): void {
+    // A heartbeat repeats an open wait each 30 s. The first event of the wait
+    // is already in the timeline, so a heartbeat adds no row.
+    if (data.heartbeat === true) return
     const phase = str(data, "phase")
     const kind =
       phase === "retrying"
