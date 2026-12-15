@@ -502,7 +502,8 @@ export class RuntimeBackend implements SessionBackend {
     const core = session.agentCore()
     // The open takes four fixed effort names. `providerParts` checked the level
     // against the model, so set it here: a model can have other level names.
-    if (input.effort !== undefined && this.host !== undefined) core.setEffort(input.effort)
+    if (input.effort !== undefined && this.host !== undefined)
+      core.setEffort(input.effort, { by: "web_token" })
     // The tools of THIS session follow the model of THIS session.
     const { tools } = parts
     if (tools !== undefined) {
@@ -560,8 +561,9 @@ export class RuntimeBackend implements SessionBackend {
       // to that turn. With no turn, a notice would be an event outside a run
       // (the history would show a run that never ends), so the switch is quiet:
       // the summary that this call returns has the new target.
-      if (selection !== null) core.switchTarget(selection, { quiet: state.status === "idle" })
-      if (input.effort === null) core.setEffort(undefined)
+      if (selection !== null)
+        core.switchTarget(selection, { quiet: state.status === "idle", by: "web_token" })
+      if (input.effort === null) core.setEffort(undefined, { by: "web_token" })
     } catch (error) {
       // The core refused it (for example an output schema that the model cannot use).
       throw new BackendError("bad_target", error instanceof Error ? error.message : String(error))
