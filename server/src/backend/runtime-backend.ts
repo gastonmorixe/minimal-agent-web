@@ -263,28 +263,6 @@ function wholeLogOf(session: Session): SessionEntry[] {
   return entries
 }
 
-/**
- * Filter a session's log stream to its `AgentEvent`s (`ch: "event"`),
- * dropping diagnostics.
- *
- * `session.run`'s iterable rethrows at the end of an aborted or otherwise
- * failed turn (core's own doc on `AgentCore.run`: "a fatal non-abort throw
- * is emitted as an `error` event, then rethrown. Either way, `run_finished`
- * closes the run"). By the time that happens, the terminal `error` and
- * `run_finished` entries have already been delivered as ordinary yields —
- * `Session`'s own event log appends them synchronously, before the
- * generator unwinds — so there is nothing left for a reject to carry that
- * the stream does not already have. Swallow it, rather than let it blow up
- * the SSE response the route is writing to.
- */
-async function* eventsOnly(entries: AsyncIterable<SessionEntry>): AsyncIterable<AgentEvent> {
-  try {
-    for await (const entry of entries) if (entry.ch === "event") yield entry.data
-  } catch {
-    // See the function doc: the meaningful entries already went out.
-  }
-}
-
 /** What {@link RuntimeBackend.transport} says in provider mode. `providerId` is compat only: the server picks no default and the UI must not display it as a default pick. */
 function providerTransport(host: BootedHost): TransportInfo {
   const entries = host.listCredentials()
@@ -594,16 +572,28 @@ export class RuntimeBackend implements SessionBackend {
     state.status = "running"
     const startSeq = nextSeqOf(state.session)
 
-    // Track status from the session's own log, independent of whether the
-    // HTTP route keeps reading `events` below (a client that goes away does
-    // not stop the run — spec 4.2 — and must not strand the status either).
+    // Merge synchronous callbacks in order. A retry must not overtake its call.
+    // A disconnected reader stops receiving events, but the run continues.
+    let live: ReadableStreamDefaultController<AgentEvent> | undefined
+    const stream = new ReadableStream<AgentEvent>({
+      start(controller) {
+        live = controller
+      },
+      cancel() {
+        live = undefined
+        offProgress()
+      },
+    })
+    const offProgress = state.session.subscribeToolProgress((event) => live?.enqueue(event))
     const unsubscribe = state.session.subscribe(
       (entry) => {
         if (entry.ch !== "event") return
+        live?.enqueue(entry.data)
         if (entry.data.type === "ask_user") state.status = "waiting"
         else if (entry.data.type === "run_finished") {
           state.status = "idle"
           unsubscribe()
+          offProgress()
           if (state.pendingWake !== undefined) this.wakeAfterRun(id, state)
         }
       },
@@ -616,6 +606,7 @@ export class RuntimeBackend implements SessionBackend {
     } catch (error) {
       // The core session still ends the run before (its `run_finished` is out,
       // its generator is not done yet), or it is closed. Undo the start.
+      offProgress()
       unsubscribe()
       state.runs--
       state.status = "idle"
@@ -623,8 +614,17 @@ export class RuntimeBackend implements SessionBackend {
         new BackendError("busy", error instanceof Error ? error.message : String(error)),
       )
     }
-    state.runDone = events.result.catch(() => undefined)
-    return Promise.resolve({ messageId: assistantMessageId(startSeq), events: eventsOnly(events) })
+    state.runDone = events.result
+      .catch(() => undefined)
+      .finally(() => {
+        offProgress()
+        unsubscribe()
+        live?.close()
+      })
+    // Drain the separate run queue. On failure the log already sent the
+    // error and run_finished before the iterator rethrows.
+    void drain(events).catch(() => undefined)
+    return Promise.resolve({ messageId: assistantMessageId(startSeq), events: stream })
   }
 
   /** The `prompt.inject` listener (spec 60, D3). See {@link injectTarget} for what it ignores. */

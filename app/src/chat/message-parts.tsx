@@ -106,7 +106,17 @@ function ReasoningLine({ part }: { part: ReasoningPart }) {
 }
 
 /** One tool call, as the Tool pattern's state table maps it. No approval state exists (see the module doc). */
-export function ToolLine({ part, streaming }: { part: ToolPart; streaming: boolean }) {
+export function ToolLine({
+  part,
+  streaming,
+  retry,
+}: {
+  part: ToolPart
+  streaming: boolean
+  retry?: string | undefined
+}) {
+  const label =
+    streaming && retry ? <TraceDescription role="status">{retry}</TraceDescription> : null
   const subject = [part.toolName, toolInputText(part.input)].filter(Boolean).join(" ")
   if (part.state === "output-available" || part.state === "output-error") {
     const failed = part.state === "output-error"
@@ -126,6 +136,7 @@ export function ToolLine({ part, streaming }: { part: ToolPart; streaming: boole
             <TraceTitle>
               {failed ? "Failed to run" : running ? "Running" : "Ran"} {subject}
             </TraceTitle>
+            {running && label}
             {view.facts && <TraceDescription>{view.facts}</TraceDescription>}
           </TraceLine>
         </TraceCollapsibleTrigger>
@@ -148,6 +159,7 @@ export function ToolLine({ part, streaming }: { part: ToolPart; streaming: boole
       <TraceTitle>
         {streaming ? "Running" : "Failed to run"} {subject}
       </TraceTitle>
+      {label}
     </TraceLine>
   )
 }
@@ -236,12 +248,17 @@ function blocks(parts: ChatPart[]): Block[] {
   return out
 }
 
-function ActivityPart({ part, streaming }: { part: ChatPart; streaming: boolean }) {
+interface LiveActivity {
+  streaming: boolean
+  retries?: ReadonlyMap<string, string> | undefined
+}
+
+function ActivityPart({ part, streaming, retries }: LiveActivity & { part: ChatPart }) {
   switch (part.type) {
     case "reasoning":
       return <ReasoningLine part={part} />
     case "dynamic-tool":
-      return <ToolLine part={part} streaming={streaming} />
+      return <ToolLine part={part} streaming={streaming} retry={retries?.get(part.toolCallId)} />
     case "data-notice":
       return <NoteLine>Notice: {part.data.kind}</NoteLine>
     case "data-usage": {
@@ -258,9 +275,9 @@ export function AssistantParts({
   message,
   streaming,
   handlers,
-}: {
+  retries,
+}: LiveActivity & {
   message: ChatMessage
-  streaming: boolean
   handlers: AskHandlers
 }) {
   return (
@@ -273,7 +290,7 @@ export function AssistantParts({
             <Trace key={index}>
               {block.parts.map((part, partIndex) => (
                 // oxlint-disable-next-line react/no-array-index-key
-                <ActivityPart key={partIndex} part={part} streaming={streaming} />
+                <ActivityPart key={partIndex} part={part} streaming={streaming} retries={retries} />
               ))}
             </Trace>
           )

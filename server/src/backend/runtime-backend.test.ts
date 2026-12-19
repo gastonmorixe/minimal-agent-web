@@ -224,6 +224,46 @@ describe("RuntimeBackend, provider mode", () => {
     expect((await backend.getSession(session.id))?.status).toBe("idle")
   })
 
+  test("tool progress reaches the live turn in order but not the session log", async () => {
+    const spyHost: BootedHost = {
+      ...host,
+      toolExecutorFor: (model, options) => {
+        const executor = host.toolExecutorFor(model, options)
+        return {
+          execute(call, signal, context) {
+            context?.progress?.({ phase: "retrying", reason: "network", retry: 1, retryAt: 12345 })
+            context?.progress?.({ phase: "running" })
+            return executor.execute(call, signal, context)
+          },
+        }
+      },
+    }
+    const live = new RuntimeBackend({ host: spyHost, retryCeilingMs: 5 })
+    try {
+      const { id } = await live.createSession({ model: stub.modelId })
+      const turn = await live.startTurn(id, { text: "read the note" })
+      const events = await collect(turn.events)
+      const types = events.map((event) => event.type)
+      expect(types.indexOf("tool_progress")).toBeGreaterThan(types.indexOf("tool_call"))
+      expect(types.lastIndexOf("tool_progress")).toBeLessThan(types.indexOf("tool_result"))
+      const progress = events.filter((event) => event.type === "tool_progress")
+      expect(progress.map((event) => event.progress.phase)).toEqual(["retrying", "running"])
+      const log: string[] = []
+      const off = live.subscribe(
+        id,
+        (entry) => {
+          if (entry.ch === "event") log.push(entry.data.type)
+        },
+        { fromSeq: 0 },
+      )
+      off()
+      expect(log).toContain("tool_call")
+      expect(log).not.toContain("tool_progress")
+    } finally {
+      live.close()
+    }
+  })
+
   test("each provider request gets the auth that host.resolveAuth gave", async () => {
     // Core's send re-reads the auth store for an api-key or oauth auth, so
     // that kind cannot show which auth the session got. A provider-native

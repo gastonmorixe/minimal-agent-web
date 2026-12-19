@@ -11,6 +11,7 @@
  */
 
 import type {
+  AgentEvent,
   AskUserOption,
   EventUsage,
   NoticeEvent,
@@ -90,6 +91,7 @@ export type ChatDataTypes = {
   usage: UsageData
   notice: NoticeData
   status: StatusData
+  "tool-progress": Omit<Extract<AgentEvent, { type: "tool_progress" }>, "type">
   "ask-user": AskUserData
 }
 
@@ -132,6 +134,7 @@ export type UiMessageChunk =
   | { type: "data-usage"; id: string; data: QuotaUsageData }
   | { type: "data-notice"; data: NoticeData }
   | { type: "data-status"; data: StatusData; transient: true }
+  | { type: "data-tool-progress"; data: ChatDataTypes["tool-progress"]; transient: true }
   | { type: "data-ask-user"; id: string; data: AskUserData }
   | { type: "error"; errorText: string }
   | { type: "finish"; finishReason?: UiFinishReason }

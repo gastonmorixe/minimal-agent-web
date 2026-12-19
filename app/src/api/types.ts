@@ -172,11 +172,25 @@ export interface NoticeData {
   [key: string]: unknown
 }
 
+/** Live tool progress only. Retry numbers start at one. `retryAt` is epoch ms. */
+export interface ToolProgressData {
+  callId: string
+  progress:
+    | { phase: "running" }
+    | {
+        phase: "retrying"
+        reason: "rate_limit" | "outage" | "network"
+        retry: number
+        retryAt: number
+      }
+}
+
 /** The data parts of the chat stream, keyed without the `data-` prefix. */
 export type ChatDataTypes = {
   usage: UsageData
   notice: NoticeData
   status: StatusData
+  "tool-progress": ToolProgressData
   "ask-user": AskUserData
 }
 

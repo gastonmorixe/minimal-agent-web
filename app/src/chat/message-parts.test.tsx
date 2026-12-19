@@ -13,14 +13,52 @@ import {
   toolInputText,
   toolOutputView,
 } from "./message-parts.tsx"
-import { statusText } from "./status-text.ts"
+import { statusText, toolRetries } from "./status-text.ts"
 
 const handlers = { onAnswer: () => {} }
 
-function render(message: ChatMessage, streaming = false): string {
+test("retry text follows each live call, including one with preliminary output", () => {
+  const retry = {
+    phase: "retrying",
+    reason: "rate_limit",
+    retry: 1,
+    retryAt: 1800000000000,
+  } as const
+  const first = toolRetries(new Map(), { callId: "c1", progress: retry })
+  const both = toolRetries(first, {
+    callId: "c2",
+    progress: { ...retry, reason: "outage", retry: 3 },
+  })
+  const message = tool("input-available")
+  message.parts.push(
+    ...tool("output-available", { toolCallId: "c2", preliminary: true, output: "partial" }).parts,
+  )
+  const html = render(message, true, both)
+  expect(html).toContain('role="status"')
+  expect(html).toContain("Rate limit, retry 1")
+  expect(html).toContain("Outage, retry 3")
+  const resumed = toolRetries(both, { callId: "c1", progress: { phase: "running" } })
+  expect(render(message, true, resumed)).not.toContain("Rate limit")
+  expect(render(message, true, resumed)).toContain("Outage, retry 3")
+  expect(render(message, true, toolRetries(both, null))).not.toContain("retry")
+  expect(render(message, false, both)).not.toContain("retry")
+  expect(render(tool("output-available"), true, both)).not.toContain("retry")
+  expect(render(tool("output-error"), true, both)).not.toContain("retry")
+})
+
+function render(
+  message: ChatMessage,
+  streaming = false,
+  retries = new Map<string, string>(),
+): string {
   return renderToString(
     <TooltipProvider>
-      <AssistantParts message={message} streaming={streaming} handlers={handlers} />
+      <AssistantParts
+        message={message}
+        streaming={streaming}
+        handlers={handlers}
+        retries={retries}
+      />
     </TooltipProvider>,
   )
 }

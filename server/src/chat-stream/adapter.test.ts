@@ -66,6 +66,35 @@ describe("chat stream goldens (event sequence in, SSE text out)", () => {
 })
 
 describe("mapChatStreamInput", () => {
+  test("tool progress sends only transient per-call data, not output or run status", () => {
+    const retry = {
+      phase: "retrying",
+      reason: "rate_limit",
+      retry: 1,
+      retryAt: 1800000000000,
+    } as const
+    const chunks = mapAll(
+      events(
+        { type: "tool_progress", callId: "a", progress: retry },
+        { type: "tool_progress", callId: "b", progress: { ...retry, reason: "network" } },
+        { type: "tool_progress", callId: "a", progress: { phase: "running" } },
+      ),
+    )
+    expect(chunks.filter((part) => part.type !== "start")).toEqual([
+      { type: "data-tool-progress", transient: true, data: { callId: "a", progress: retry } },
+      {
+        type: "data-tool-progress",
+        transient: true,
+        data: { callId: "b", progress: { ...retry, reason: "network" } },
+      },
+      {
+        type: "data-tool-progress",
+        transient: true,
+        data: { callId: "a", progress: { phase: "running" } },
+      },
+    ])
+  })
+
   test("does not change the state it is given", () => {
     const state = Object.freeze({ ...INITIAL_CHAT_STREAM_STATE })
     const step = mapChatStreamInput(state, {

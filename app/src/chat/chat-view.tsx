@@ -43,7 +43,7 @@ import {
 
 import { type DecodedMessage, decodeHistory } from "./history.ts"
 import { AssistantParts } from "./message-parts.tsx"
-import { statusText } from "./status-text.ts"
+import { statusText, toolRetries } from "./status-text.ts"
 
 /** The scripted transport's scenarios, by the word that picks each (server `transport/scripted-transport.ts`). */
 const SCRIPT_HINTS = [
@@ -102,18 +102,23 @@ export function ChatView(props: ChatViewProps) {
     [sessionId],
   )
 
+  const [retries, updateRetries] = React.useReducer(toolRetries, new Map<string, string>())
+  function clearProgress() {
+    updateRetries(null)
+    setStatus(null)
+  }
+
   const chat = useChat<ChatMessage>({
     id: sessionId,
     messages: initial.map((item) => item.message),
     transport,
     onData: (part) => {
       if (part.type === "data-status") setStatus(part.data)
+      if (part.type === "data-tool-progress") updateRetries(part.data)
     },
-    onFinish: () => {
-      setStatus(null)
-    },
+    onFinish: clearProgress,
     onError: (error) => {
-      setStatus(null)
+      clearProgress()
       if (/unauthorized/iu.test(error.message)) reportUnauthorized()
     },
   })
@@ -164,8 +169,8 @@ export function ChatView(props: ChatViewProps) {
   }
 
   async function onStop() {
+    clearProgress()
     await stop()
-    setStatus(null)
     await abortTurn(sessionId)
   }
 
@@ -209,6 +214,7 @@ export function ChatView(props: ChatViewProps) {
                             <AssistantParts
                               message={message}
                               streaming={working && last}
+                              retries={busy && last ? retries : undefined}
                               handlers={handlers}
                             />
                             {notes.get(message.id)?.map((note) => (

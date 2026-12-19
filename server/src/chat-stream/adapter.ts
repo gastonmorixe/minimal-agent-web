@@ -20,6 +20,7 @@
  * | `item_completed` thinking | `reasoning-end` (the edge opened it, or opens it)  |
  * | `item_completed` tool_use | `tool-input-available` (`input: null`)             |
  * | `tool_call`               | `tool-input-available` (real `input`)              |
+ * | `tool_progress`           | `data-tool-progress` (transient, by call id)       |
  * | `tool_output`             | `tool-output-available` (`preliminary: true`)      |
  * | `tool_result`             | `tool-output-available` or `tool-output-error`     |
  * | `ask_user`                | `data-ask-user`                                    |
@@ -244,6 +245,13 @@ function mapAgentEvent(draft: Draft, event: AgentEvent, chunks: UiMessageChunk[]
         toolName: event.toolName,
         input: event.input,
         dynamic: true,
+      })
+      return
+    case "tool_progress":
+      chunks.push({
+        type: "data-tool-progress",
+        data: { callId: event.callId, progress: event.progress },
+        transient: true,
       })
       return
     case "tool_output":

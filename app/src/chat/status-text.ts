@@ -7,7 +7,22 @@
  * @module chat/status-text
  */
 
-import type { StatusData } from "@/api/types.ts"
+import type { StatusData, ToolProgressData } from "@/api/types.ts"
+
+const reasons = { rate_limit: "Rate limit", outage: "Outage", network: "Network error" }
+
+/** Keep only retry labels for this turn. A null update ends the turn. */
+export function toolRetries(
+  current: ReadonlyMap<string, string>,
+  update: ToolProgressData | null,
+): Map<string, string> {
+  if (update === null) return new Map()
+  const next = new Map(current)
+  const { callId, progress } = update
+  if (progress.phase === "running") next.delete(callId)
+  else next.set(callId, `${reasons[progress.reason]}, retry ${progress.retry}`)
+  return next
+}
 
 function seconds(ms: number): string {
   return ms < 1000 ? `${ms}ms` : `${Math.round(ms / 100) / 10}s`
