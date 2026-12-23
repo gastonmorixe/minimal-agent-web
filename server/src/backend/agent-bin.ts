@@ -2,17 +2,23 @@
  * Publish `MINIMAL_AGENT_BIN`: the command that starts another agent process.
  *
  * The sub-agents plugin starts a worker with `selfSpawn().agent()`. From
- * source, that is `[execPath, process.argv[1]]`, and in this server
+ * source, that ends with `process.argv[1]`, and in this server
  * `process.argv[1]` is `server/src/main.ts`: a worker would boot a second web
  * server in place of a CLI worker. So a web host publishes the CLI entry of
  * the sibling checkout. The plugin reads the var for every spawn, so an
  * explicit value from the environment (or config) always wins.
+ *
+ * Core uses the value as it is, so it carries core's `BUN_ISOLATION_FLAGS`
+ * between the runtime and the entry. Without them, a worker runs the
+ * `bunfig.toml` preload and reads the `.env` of the folder where it starts.
  *
  * @module backend/agent-bin
  */
 
 import { existsSync } from "node:fs"
 import { dirname, join } from "node:path"
+
+import { BUN_ISOLATION_FLAGS } from "@minimal-agent/core/plugin-api/utils/self-spawn"
 
 /** The dir name of the dev-time CLI checkout next to this repo. */
 const CLI_CHECKOUT_DIR = "minimal-agent-cli"
@@ -38,7 +44,7 @@ export function publishAgentBin(opts: PublishAgentBinOptions): string | undefine
   if (env.MINIMAL_AGENT_BIN?.trim()) return undefined
   const entry = join(dirname(opts.installDir), CLI_CHECKOUT_DIR, "src", "index.ts")
   if (!(opts.exists ?? existsSync)(entry)) return undefined
-  const value = `${opts.execPath ?? process.execPath} ${entry}`
+  const value = [opts.execPath ?? process.execPath, ...BUN_ISOLATION_FLAGS, entry].join(" ")
   env.MINIMAL_AGENT_BIN = value
   return value
 }

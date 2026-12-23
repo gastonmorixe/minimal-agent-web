@@ -12,7 +12,7 @@ import { describe, expect, test } from "bun:test"
 import { publishAgentBin } from "./agent-bin.ts"
 
 describe("publishAgentBin", () => {
-  test("writes the sibling CLI entry with the runtime, when the var is unset", () => {
+  test("writes the runtime, the isolation flags and the sibling CLI entry, when the var is unset", () => {
     const env: NodeJS.ProcessEnv = {}
     const written = publishAgentBin({
       installDir: "/repo/minimal-agent-web",
@@ -20,7 +20,9 @@ describe("publishAgentBin", () => {
       execPath: "/bin/bun",
       exists: (p) => p === "/repo/minimal-agent-cli/src/index.ts",
     })
-    expect(written).toBe("/bin/bun /repo/minimal-agent-cli/src/index.ts")
+    expect(written).toBe(
+      "/bin/bun --config=/dev/null --no-env-file --no-install /repo/minimal-agent-cli/src/index.ts",
+    )
     expect(env.MINIMAL_AGENT_BIN).toBe(written)
   })
 
