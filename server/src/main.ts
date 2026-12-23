@@ -42,11 +42,13 @@
  *   web sessions are not CLI sessions, and must not share a directory with
  *   them.
  *
- * Trust: the boot loads plugin code from `<cwd>/.agents/minimal-agent/plugins` (the
- * project root in {@link pluginRoots}), where
- * `<cwd>` is the directory the server starts in. Plugin code runs with the
- * full rights of the server process. Start the server only in a trusted
- * directory. In provider mode the start banner prints this warning.
+ * Trust: `<cwd>/.agents/minimal-agent/plugins` (the project root in
+ * {@link pluginRoots}) holds code of the directory the server starts in, and
+ * plugin code runs with the full rights of the server process. So the boot
+ * loads it only when the user approved it with the CLI, or when
+ * `MINIMAL_AGENT_TRUST_PROJECT_PLUGINS=1` is set. The tools of a session also
+ * run in that directory: start the server only in a trusted one. In provider
+ * mode the start banner prints this warning.
  * Each session's `cwd` is this directory too: tools run there.
  *
  * The one line with the token is the start banner on stdout: the URL to open,
@@ -65,6 +67,10 @@ import {
   bootHost,
   type HostBootOptions,
 } from "@minimal-agent/core/host-kit/host-boot"
+import {
+  gateProjectPlugins,
+  TRUST_PROJECT_PLUGINS_ENV,
+} from "@minimal-agent/core/host-kit/plugin-loader"
 import { resolveAgentHome } from "@minimal-agent/core/plugin-api/utils/agent-paths"
 
 import packageJson from "../package.json" with { type: "json" }
@@ -146,13 +152,23 @@ function hasPluginPackage(dir: string): boolean {
  */
 function pluginRoots(): HostBootOptions {
   const checkouts = pluginCheckoutRoots().filter(hasPluginPackage)
-  return {
-    pluginRoots: {
+  const agentHome = resolveAgentHome(process.env)
+  const { roots, blocked } = gateProjectPlugins(
+    {
       embedded: [join(INSTALL_DIR, "plugins"), ...checkouts],
-      user: checkouts.length > 0 ? [] : [join(resolveAgentHome(process.env), "plugins")],
+      user: checkouts.length > 0 ? [] : [join(agentHome, "plugins")],
       project: [join(process.cwd(), ".agents", "minimal-agent", "plugins")],
     },
+    { agentHome, trustAll: process.env[TRUST_PROJECT_PLUGINS_ENV] === "1" },
+  )
+  for (const b of blocked) {
+    // JSON.stringify: the path is project text and can hold control characters.
+    console.error(
+      `minimal-agent web: skipped project plugins in ${JSON.stringify(b.root)} (${b.reason}). ` +
+        `Approve them with the CLI in that directory, or set ${TRUST_PROJECT_PLUGINS_ENV}=1.`,
+    )
   }
+  return { pluginRoots: roots }
 }
 
 /** The server version, for the plugin agent identity (`ctx.agent.version`). */
@@ -264,7 +280,7 @@ appUrl.hash = `token=${token}`
 console.log(`minimal-agent web: ${backend.transport.description}`)
 if (!scripted) {
   console.log(
-    `minimal-agent web: plugins load from ${join(process.cwd(), ".agents", "minimal-agent", "plugins")} ` +
+    `minimal-agent web: approved project plugins load from ${join(process.cwd(), ".agents", "minimal-agent", "plugins")} ` +
       "(the start directory). Start the server only in a trusted directory.",
   )
 }

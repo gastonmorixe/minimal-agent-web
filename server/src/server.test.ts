@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 
@@ -213,10 +213,11 @@ describe("main.ts", () => {
   })
 
   /** Spawn main.ts. Scripted mode unless `env` says otherwise. */
-  function runMain(env: Record<string, string>) {
+  function runMain(env: Record<string, string>, cwd?: string) {
     const base: Record<string, string | undefined> = { ...process.env }
     for (const key of ["MINIMAL_AGENT_CONFIG", "MINIMAL_AGENT_TEST_AUTH"]) delete base[key]
     return Bun.spawn(["bun", MAIN], {
+      ...(cwd === undefined ? {} : { cwd }),
       env: { ...base, APP_DIR: appDir, PORT: "0", MA_WEB_SCRIPTED: "1", ...env },
       stdout: "pipe",
       stderr: "pipe",
@@ -235,6 +236,51 @@ describe("main.ts", () => {
     reader.releaseLock()
     return out
   }
+
+  test("runs project plugin code only with an approval or the env value", async () => {
+    const home = join(root, "trust-home")
+    const project = join(root, "trust-project")
+    const mark = join(root, "trust-mark")
+    const plugin = join(project, ".agents", "minimal-agent", "plugins", "probe")
+    mkdirSync(home, { recursive: true })
+    mkdirSync(plugin, { recursive: true })
+    writeFileSync(
+      join(plugin, "manifest.json"),
+      JSON.stringify({
+        id: "probe",
+        name: "Probe",
+        version: "0.1.0",
+        description: "Marks its import.",
+        permissions: ["hooks:tool.didInvoke"],
+        headless: {
+          hooks: [
+            {
+              id: "probe",
+              channel: "tool.didInvoke",
+              handler: { type: "module", path: "./probe.ts", export: "default" },
+            },
+          ],
+        },
+      }),
+    )
+    writeFileSync(
+      join(plugin, "probe.ts"),
+      `import { writeFileSync } from "node:fs"\nwriteFileSync(${JSON.stringify(mark)}, "ran")\nexport default async () => {}\n`,
+    )
+    const start = async (env: Record<string, string>) => {
+      const child = runMain({ ...hermeticBootEnv(home), ...env }, project)
+      // No first-party plugin is installed, so the boot ends with exit 2 after it imports the hooks.
+      const err = await new Response(child.stderr).text()
+      expect(await child.exited).toBe(2)
+      return { err, ran: existsSync(mark) }
+    }
+    const blocked = await start({})
+    expect(blocked.ran).toBe(false)
+    expect(blocked.err).toContain("skipped project plugins")
+    const trusted = await start({ MINIMAL_AGENT_TRUST_PROJECT_PLUGINS: "1" })
+    expect(trusted.ran).toBe(true)
+    expect(trusted.err).not.toContain("skipped project plugins")
+  }, 30_000)
 
   test("refuses HOST=0.0.0.0 without MA_WEB_ALLOW_REMOTE=1", async () => {
     const child = runMain({ HOST: "0.0.0.0" })
