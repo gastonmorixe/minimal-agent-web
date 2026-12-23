@@ -21,7 +21,7 @@ describe("publishAgentBin", () => {
       exists: (p) => p === "/repo/minimal-agent-cli/src/index.ts",
     })
     expect(written).toBe(
-      "/bin/bun --config=/dev/null --no-env-file --no-install /repo/minimal-agent-cli/src/index.ts",
+      "/bin/bun --config=/dev/null --no-env-file --no-install --tsconfig-override=/dev/null /repo/minimal-agent-cli/src/index.ts",
     )
     expect(env.MINIMAL_AGENT_BIN).toBe(written)
   })

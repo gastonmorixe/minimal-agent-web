@@ -9,8 +9,9 @@
  * explicit value from the environment (or config) always wins.
  *
  * Core uses the value as it is, so it carries core's `BUN_ISOLATION_FLAGS`
- * between the runtime and the entry. Without them, a worker runs the
- * `bunfig.toml` preload and reads the `.env` of the folder where it starts.
+ * between the runtime and the entry. Without them, a `tsconfig.json`
+ * (`paths`) or `bunfig.toml` (`preload`) of the folder where a worker starts
+ * runs its code, and Bun reads the `.env` of that folder.
  *
  * @module backend/agent-bin
  */
