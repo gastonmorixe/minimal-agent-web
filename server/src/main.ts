@@ -159,7 +159,7 @@ function pluginRoots(): HostBootOptions {
       user: checkouts.length > 0 ? [] : [join(agentHome, "plugins")],
       project: [join(process.cwd(), ".agents", "minimal-agent", "plugins")],
     },
-    { agentHome, trustAll: process.env[TRUST_PROJECT_PLUGINS_ENV] === "1" },
+    { agentHome, trust: process.env[TRUST_PROJECT_PLUGINS_ENV] },
   )
   for (const b of blocked) {
     // JSON.stringify: the path is project text and can hold control characters.
