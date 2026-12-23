@@ -402,5 +402,6 @@ describe("toFinishReason", () => {
     expect(toFinishReason("content_filter")).toBe("content-filter")
     expect(toFinishReason("pause_turn")).toBe("other")
     expect(toFinishReason("error")).toBe("error")
+    expect(toFinishReason("schema_enforcement_failed")).toBe("error")
   })
 })

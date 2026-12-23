@@ -584,6 +584,7 @@ export function toFinishReason(
       return "content-filter"
     case "pause_turn":
       return "other"
+    case "schema_enforcement_failed":
     case "error":
       return "error"
     default:
