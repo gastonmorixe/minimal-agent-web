@@ -16,6 +16,8 @@
  * only delivers job results has no `user_message`). The assistant message
  * of a run has the id `msg-<seq of the run's first entry>`, and a backend
  * uses the same id for the live stream ({@link assistantMessageId}).
+ * {@link openRunStart} finds the run that is still open, with the same rules, so
+ * the resume route (`api/streams.ts`) gives its message the id of the history.
  *
  * @module backend/history
  */
@@ -84,6 +86,24 @@ function openRun(messages: HistoryMessage[], seq: number): OpenRun {
   const run: OpenRun = { message, state: INITIAL_CHAT_STREAM_STATE }
   feed(run, { kind: "run_started", messageId: message.id })
   return run
+}
+
+/**
+ * The seq of the first entry of the run that is open in a whole event log, or
+ * `null` when no run is open. It follows the same rules as
+ * {@link historyFromEntries}, so `assistantMessageId` of the result is the id
+ * of the history message that has `running: true`.
+ */
+export function openRunStart(entries: Iterable<SessionEntry>): number | null {
+  let start: number | null = null
+  for (const entry of entries) {
+    if (entry.ch !== "event") continue
+    const { type } = entry.data
+    if (type === "user_message") start = entry.seq
+    else if (start === null && !IDLE_JOB_EVENTS.has(type)) start = entry.seq
+    if (type === "run_finished") start = null
+  }
+  return start
 }
 
 /** Rebuild the chat history from a whole event log, oldest entry first. */

@@ -8,6 +8,7 @@
  * | `GET /api/sessions/:id`           | `{ backend, session, history }` (`backend/history.ts`) |
  * | `POST /api/sessions/:id/messages` | AI SDK UI message stream (SSE), body `{ text }`        |
  * | `GET /api/sessions/:id/events`    | Event log as SSE, `id: seq`, resumes at `Last-Event-ID` |
+ * | `GET /api/sessions/:id/stream`    | The open run as the chat stream (SSE), 204 when no run is open |
  * | `POST /api/sessions/:id/answers`  | `{ ok: true }`, body `{ askId, answer }`               |
  * | `POST /api/sessions/:id/abort`    | `{ aborted }`, body `{ reason? }` (optional)           |
  * | `POST /api/sessions/:id/target`   | `{ session }`, body `{ credentialName?, providerId?, model?, effort? }` |
@@ -19,6 +20,13 @@
  * (`MA_WEB_SCRIPTED=1`, see `backend/runtime-backend.ts`'s module doc). The
  * app shows a banner in scripted mode, so it never implies that a real
  * model answers.
+ *
+ * `GET .../stream` is the resume route of the AI SDK (`resumeStream`): a
+ * client that did not start a run (a run the server started with no user
+ * text, a run of another tab, a page opened mid-run) reads the open run from
+ * its first entry, in the message id of the history, as the stream that
+ * `POST .../messages` gives for it. With no open run it answers 204, which
+ * the AI SDK reads as "nothing to resume". See `openRunStart`.
  *
  * `POST .../target` changes the credential, provider, model and effort of
  * ONE session, at once, also while a turn runs or waits (it is not refused
@@ -48,9 +56,14 @@ import {
   type SetTargetInput,
   type TransportInfo,
 } from "../backend/backend.ts"
-import { historyFromEntries } from "../backend/history.ts"
+import { historyFromEntries, openRunStart } from "../backend/history.ts"
 
-import { chatStreamResponse, eventLogResponse, type StreamOptions } from "./streams.ts"
+import {
+  chatStreamResponse,
+  eventLogResponse,
+  resumeStreamResponse,
+  type StreamOptions,
+} from "./streams.ts"
 
 export type { TransportInfo } from "../backend/backend.ts"
 
@@ -68,7 +81,9 @@ export const MAX_MESSAGE_CHARS = 100_000
 
 const MODELS = /^\/api\/models\/?$/u
 const SESSIONS = /^\/api\/sessions\/?$/u
-const SESSION = /^\/api\/sessions\/([^/]+)(?:\/(messages|events|answers|abort|target))?\/?$/u
+const SESSION = /^\/api\/sessions\/([^/]+)(?:\/(messages|events|stream|answers|abort|target))?\/?$/u
+
+const NO_STORE = { "cache-control": "no-store" }
 
 class BadRequest extends Error {}
 
@@ -285,6 +300,14 @@ async function route(request: Request, context: ApiContext): Promise<Response> {
       if (method !== "GET") return methodNotAllowed("GET")
       if ((await backend.getSession(id)) === undefined) return failure(404, `no session ${id}`)
       return eventLogResponse(backend, id, request, context)
+    }
+    case "stream": {
+      if (method !== "GET") return methodNotAllowed("GET")
+      if ((await backend.getSession(id)) === undefined) return failure(404, `no session ${id}`)
+      // No await from here: the log scan and the subscription see the same log.
+      const runStart = openRunStart(readWholeLog(backend, id))
+      if (runStart === null) return new Response(null, { status: 204, headers: NO_STORE })
+      return resumeStreamResponse(backend, id, runStart, context)
     }
     case "answers": {
       if (method !== "POST") return methodNotAllowed("POST")

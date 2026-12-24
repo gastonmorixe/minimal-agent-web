@@ -1,6 +1,6 @@
 /**
- * The two streaming answers of the API: the chat stream of one turn and the
- * session event log. Both are SSE and send a `: keep-alive` comment while
+ * The streaming answers of the API: the chat stream of one turn, the resume
+ * stream of the run that is open, and the session event log. Both are SSE and send a `: keep-alive` comment while
  * idle, so a turn that waits for an answer or a quota reset keeps its
  * connection. SSE clients (and the AI SDK's parser) ignore comment lines.
  *
@@ -8,8 +8,10 @@
  */
 
 import { type SessionEntry, serializeEntrySse } from "@minimal-agent/core"
+import type { AgentEvent } from "@minimal-agent/core/sdk/events"
 
 import type { SessionBackend, TurnHandle } from "../backend/backend.ts"
+import { assistantMessageId } from "../backend/history.ts"
 import { UI_MESSAGE_STREAM_HEADERS } from "../chat-stream/chunks.ts"
 import { ChatStreamEncoder, encodeSseChunk } from "../chat-stream/sse.ts"
 
@@ -127,6 +129,90 @@ export function chatStreamResponse(turn: TurnHandle, options: StreamOptions): Re
     },
   })
   return new Response(stream, { headers: UI_MESSAGE_STREAM_HEADERS })
+}
+
+const DONE: IteratorResult<AgentEvent> = { done: true, value: undefined }
+
+/**
+ * The events of the run that opened at `fromSeq`, read from the session log:
+ * the replay of what the log has, then the live entries, up to and including
+ * the run's `run_finished`. It subscribes at once, so an unknown session
+ * throws here, before any response exists. `return()` unsubscribes and ends a
+ * pending `next()` (an async generator would not: it queues `return()` behind
+ * a `next()` that waits for the next entry).
+ */
+function openRunEvents(
+  backend: SessionBackend,
+  sessionId: string,
+  fromSeq: number,
+): AsyncIterable<AgentEvent> {
+  const queue: AgentEvent[] = []
+  let closed = false
+  let stopped = false
+  let wake = () => {}
+  const unsubscribe = backend.subscribe(
+    sessionId,
+    (entry) => {
+      if (closed || entry.ch !== "event") return
+      queue.push(entry.data)
+      if (entry.data.type === "run_finished") closed = true
+      wake()
+    },
+    { fromSeq },
+  )
+  const stop = (): void => {
+    if (stopped) return
+    stopped = true
+    closed = true
+    unsubscribe()
+    wake()
+  }
+  const iterator: AsyncIterator<AgentEvent> = {
+    async next() {
+      for (;;) {
+        if (stopped) return DONE
+        const event = queue.shift()
+        if (event !== undefined) {
+          if (closed && queue.length === 0) stop()
+          return { done: false, value: event }
+        }
+        if (closed) {
+          stop()
+          return DONE
+        }
+        await new Promise<void>((resolve) => {
+          wake = resolve
+        })
+      }
+    },
+    return() {
+      stop()
+      return Promise.resolve(DONE)
+    },
+  }
+  return { [Symbol.asyncIterator]: () => iterator }
+}
+
+/**
+ * Stream the run that is open in a session, as the same UI message stream a
+ * `POST .../messages` of that run would give: the whole run from `runStart`
+ * (the replay, then live), in the message that the history has for it
+ * ({@link assistantMessageId}). A client that joins a run it did not start (a
+ * server-started run, a run of another tab, a page opened mid-run) reads it
+ * with the AI SDK's `resumeStream`. The stream ends at the run's `finish`. A
+ * client that goes away stops the read, and the run goes on.
+ */
+export function resumeStreamResponse(
+  backend: SessionBackend,
+  sessionId: string,
+  runStart: number,
+  options: StreamOptions,
+): Response {
+  const turn: TurnHandle = {
+    messageId: assistantMessageId(runStart),
+    events: openRunEvents(backend, sessionId, runStart),
+  }
+  return chatStreamResponse(turn, options)
 }
 
 /**
