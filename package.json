@@ -42,7 +42,7 @@
     "@biomejs/biome": "2.6.6",
     "@commitlint/cli": "^21.2.4",
     "@commitlint/config-conventional": "^21.2.4",
-    "@playwright/test": "1.56.1",
+    "@playwright/test": "1.66.1",
     "@types/node": "^26",
     "eslint-plugin-jsdoc": "^65.4.5",
     "eslint-plugin-tsdoc": "^0.5.4",
