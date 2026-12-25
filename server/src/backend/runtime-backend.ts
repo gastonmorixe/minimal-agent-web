@@ -328,7 +328,7 @@ export async function providerParts(
   }
   // One executor per session: it carries the model context of this session,
   // and it follows the model after a target change.
-  const tools = new LiveToolExecutor(host, row.id)
+  const tools = new LiveToolExecutor(host, { model: row.id, providerId: row.providerId })
   return {
     model: row.id,
     contextWindow: row.contextWindow,
@@ -486,7 +486,7 @@ export class RuntimeBackend implements SessionBackend {
     const { tools } = parts
     if (tools !== undefined) {
       core.onTargetChange(({ to }) => {
-        tools.model = to.model
+        tools.target = { model: to.model, providerId: to.providerId }
       })
     }
     const state: SessionState = {

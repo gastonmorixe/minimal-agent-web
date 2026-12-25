@@ -423,6 +423,26 @@ describe("one server process, many sessions", () => {
     }
   })
 
+  test("the tools of a session get its provider too, for the image limits", async () => {
+    const made: string[] = []
+    const spyHost: BootedHost = {
+      ...host,
+      toolExecutorFor: (modelId, options) => {
+        made.push(`${options?.providerId}/${modelId}`)
+        return host.toolExecutorFor(modelId, options)
+      },
+    }
+    const spy = new RuntimeBackend({ host: spyHost, retryCeilingMs: 5 })
+    try {
+      const session = await plainSession(spy)
+      await spy.setTarget(session.id, { providerId: "tgtb", model: b.modelId })
+      await turn(session.id, spy)
+      expect(made).toEqual([`tgta/${a.plainModelId}`, `tgtb/${b.modelId}`])
+    } finally {
+      spy.close()
+    }
+  })
+
   test("two changes of one session run in order: the second one wins", async () => {
     let release: () => void = () => {}
     const gate = new Promise<void>((resolve) => {
