@@ -26,7 +26,7 @@ bun run build && bun run start  # build the app, then serve it on http://127.0.0
 bun run check                   # the full gate
 ```
 
-Open the URL that the server prints: the token is in its fragment. Requires Bun 1.4.4 or newer.
+Open the URL that the server prints: the token is in its fragment. Requires Bun 1.5.0 or newer.
 
 The server has two modes:
 
