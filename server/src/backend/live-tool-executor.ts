@@ -14,10 +14,19 @@
  * target-change event of the session's own core. It reads no process-wide
  * state, so one session never changes the tools of an other session.
  *
+ * Core reads two safety members on the executor of a session, so this wrapper
+ * must have them. Without them, a model that repeats a failed call sends paid
+ * requests with no limit:
+ *
+ * - `refusesFaultyInput`: the live host executor makes the error result of a
+ *   call with broken arguments, and its repeat breaker counts that call.
+ * - `repeatBreaker`: see {@link LiveToolExecutor.repeatBreaker}.
+ *
  * @module backend/live-tool-executor
  */
 
 import type { BootedHost } from "@minimal-agent/core/host-kit/host-boot"
+import type { ToolExecutorAdapter } from "@minimal-agent/core/host-kit/tool-executor-adapter"
 import type { ToolExecutor } from "@minimal-agent/core/sdk/ports"
 
 /** The part of a session target that selects the media context of the tools. */
@@ -26,11 +35,52 @@ export interface ToolTarget {
   providerId?: string | undefined
 }
 
+/** The part of the repeat breaker that the agent loop of core reads. */
+type Breaker = Pick<ToolExecutorAdapter["repeatBreaker"], "tripped" | "reset">
+
+/** True when `executor` has a repeat breaker. The `ToolExecutor` port does not declare it. */
+function hasBreaker(executor: object): executor is { repeatBreaker: Breaker } {
+  if (!("repeatBreaker" in executor)) return false
+  const breaker = executor.repeatBreaker
+  return (
+    typeof breaker === "object" &&
+    breaker !== null &&
+    "tripped" in breaker &&
+    typeof breaker.tripped === "function" &&
+    "reset" in breaker &&
+    typeof breaker.reset === "function"
+  )
+}
+
 /** A {@link ToolExecutor} that follows the live model of one session. */
 export class LiveToolExecutor implements ToolExecutor {
   /** The live target of the session. The backend sets it after each target change. */
   target: ToolTarget
   private readonly byTarget = new Map<string, ToolExecutor>()
+
+  /**
+   * The repeat breaker of the session: the breakers of all the host executors
+   * that this session used, the live one included. Each host executor counts
+   * its own calls, so after a target change the new one starts at zero.
+   *
+   * - `tripped` reads all of them. The target can change after the call that
+   *   trips a breaker and before core reads it, and that stop must not be lost.
+   * - `reset` clears all of them, so no count of an earlier run stays on an
+   *   executor that is not live. A target change does not reset: changes to and
+   *   fro would then remove the limit.
+   */
+  readonly repeatBreaker: Breaker = {
+    tripped: () => {
+      for (const breaker of this.breakers()) {
+        const trip = breaker.tripped()
+        if (trip !== null) return trip
+      }
+      return null
+    },
+    reset: () => {
+      for (const breaker of this.breakers()) breaker.reset()
+    },
+  }
 
   /** Create the executor, with the host executor of the first target. */
   constructor(
@@ -41,9 +91,18 @@ export class LiveToolExecutor implements ToolExecutor {
     this.current()
   }
 
+  /** Whether the executor of the live model makes the error result of a call with broken arguments. */
+  get refusesFaultyInput(): boolean {
+    return this.current().refusesFaultyInput === true
+  }
+
   /** Run one tool call on the executor of the live model. */
   execute(...args: Parameters<ToolExecutor["execute"]>): ReturnType<ToolExecutor["execute"]> {
     return this.current().execute(...args)
+  }
+
+  private breakers(): Breaker[] {
+    return [...this.byTarget.values()].flatMap((e) => (hasBreaker(e) ? [e.repeatBreaker] : []))
   }
 
   private current(): ToolExecutor {
