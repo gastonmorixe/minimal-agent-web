@@ -1,6 +1,6 @@
 {
   "name": "minimal-agent-web",
-  "version": "0.1.3",
+  "version": "0.1.4",
   "private": true,
   "type": "module",
   "license": "UNLICENSED",
@@ -36,7 +36,7 @@
     "commitlint:last": "commitlint --last --verbose"
   },
   "dependencies": {
-    "@minimal-agent/core": "git+ssh://git@github.com/gastonmorixe/minimal-agent-core.git#6df8cbb1d2565c655a3b5628e799cc52464bf0ac"
+    "@minimal-agent/core": "git+ssh://git@github.com/gastonmorixe/minimal-agent-core.git#99b3bb00e1029f9c678c8b0f232acd87897be295"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.6",

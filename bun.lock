@@ -5,7 +5,7 @@
     "": {
       "name": "minimal-agent-web",
       "dependencies": {
-        "@minimal-agent/core": "git+ssh://git@github.com/gastonmorixe/minimal-agent-core.git#6df8cbb1d2565c655a3b5628e799cc52464bf0ac",
+        "@minimal-agent/core": "git+ssh://git@github.com/gastonmorixe/minimal-agent-core.git#99b3bb00e1029f9c678c8b0f232acd87897be295",
       },
       "devDependencies": {
         "@biomejs/biome": "2.6.6",
@@ -23,7 +23,7 @@
     },
     "app": {
       "name": "@minimal-agent-web/app",
-      "version": "0.1.3",
+      "version": "0.1.4",
       "dependencies": {
         "@ai-sdk/react": "4.0.163",
         "@fontsource-variable/geist": "^5.3.0",
@@ -52,7 +52,7 @@
     },
     "server": {
       "name": "@minimal-agent-web/server",
-      "version": "0.1.3",
+      "version": "0.1.4",
       "devDependencies": {
         "ai": "7.0.159",
         "bun-types": "^1.5.0",
@@ -263,7 +263,7 @@
 
     "@minimal-agent-web/server": ["@minimal-agent-web/server@workspace:server"],
 
-    "@minimal-agent/core": ["@minimal-agent/core@git+ssh://git@github.com/gastonmorixe/minimal-agent-core.git#6df8cbb1d2565c655a3b5628e799cc52464bf0ac", { "hasInstallScript": true }, "6df8cbb1d2565c655a3b5628e799cc52464bf0ac"],
+    "@minimal-agent/core": ["@minimal-agent/core@git+ssh://git@github.com/gastonmorixe/minimal-agent-core.git#99b3bb00e1029f9c678c8b0f232acd87897be295", { "hasInstallScript": true }, "99b3bb00e1029f9c678c8b0f232acd87897be295"],
 
     "@modelcontextprotocol/core": ["@modelcontextprotocol/core@2.4.0", "", { "dependencies": { "zod": "^4.2.0" } }, "sha512-z8QBKqdfXLPzkLQuG4xp8hrVEMm1PZ1IgxMN2sMbJiFiAKOWXnAzogXn2W4aqIBlP1ea6U5yiqVquvUNM1Cj6Q=="],
 
