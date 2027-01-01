@@ -36,7 +36,7 @@
     "commitlint:last": "commitlint --last --verbose"
   },
   "dependencies": {
-    "@minimal-agent/core": "git+ssh://git@github.com/gastonmorixe/minimal-agent-core.git#1173023d2f75ba6ccb994ca78816e561e793695c"
+    "@minimal-agent/core": "git+ssh://git@github.com/gastonmorixe/minimal-agent-core.git#8d0333f96c6e9af5fa4c2d3390ff35702a205113"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.6",
