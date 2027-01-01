@@ -29,6 +29,9 @@
  * - the host's `toolRegistry`, its own tool executor from
  *   `host.toolExecutorFor(model)` (core tools, then plugin tools, with the
  *   media context of its model), and a lifecycle port on the plugin hooks,
+ * - its own Read record (`FileTrackingStore`), so `Edit` and `Write` refuse a
+ *   file that this session did not read, or that changed after its Read. It is
+ *   in memory, and also in `<persistDir>/<id>.files.jsonl` with a `persistDir`,
  * - no `sendFn`, so core sends through the registered provider plugin,
  * - the context window of the model's {@link ModelRow}.
  *
@@ -84,6 +87,7 @@
  */
 
 import { randomUUID } from "node:crypto"
+import { rmSync } from "node:fs"
 import { resolve } from "node:path"
 
 import {
@@ -94,6 +98,10 @@ import {
   type SessionEntry,
   type SubscribeOptions,
 } from "@minimal-agent/core"
+import {
+  FileTrackingStore,
+  type FileTrackingStoreOptions,
+} from "@minimal-agent/core/host-kit/file-tracking-store"
 import type { BootedHost } from "@minimal-agent/core/host-kit/host-boot"
 import { createLifecyclePort } from "@minimal-agent/core/host-kit/lifecycle-port-adapter"
 import type { AgentEvent } from "@minimal-agent/core/sdk/events"
@@ -188,6 +196,8 @@ interface ModeSessionParts {
   open: Omit<OpenSessionOptions, "id" | "retry" | "persist">
   /** Provider mode: the tool executor of the session, which follows its live model. */
   tools?: LiveToolExecutor
+  /** Provider mode: the Read record of the session. */
+  files?: FileTrackingStore
 }
 
 const TITLE_LENGTH = 60
@@ -263,6 +273,33 @@ function wholeLogOf(session: Session): SessionEntry[] {
   return entries
 }
 
+/**
+ * Remove the Read record file of a session that did not open. The session id
+ * is new, so the file is new too. A failure is silent: the caller must throw
+ * the error of the open, and an empty file does no damage.
+ */
+function removeNewRecord(files: FileTrackingStore | undefined): void {
+  if (files === undefined || files.path === "") return
+  try {
+    rmSync(files.path)
+  } catch {
+    // The error of the open is the important one.
+  }
+}
+
+/** Show one warning when the Read record of a new session cannot be read. */
+function warnOpenError(session: Session, files: FileTrackingStore | undefined): void {
+  const error = files?.openError
+  if (files === undefined || error === undefined) return
+  const code = error.code ?? error.message
+  session.diagnostics.warn(
+    "file-tracking.open-failed",
+    `Cannot read the file records of this session in ${files.path} (${code}). ` +
+      "Edit and Write need a new Read of each file.",
+    { path: files.path, code },
+  )
+}
+
 /** What {@link RuntimeBackend.transport} says in provider mode. `providerId` is compat only: the server picks no default and the UI must not display it as a default pick. */
 function providerTransport(host: BootedHost): TransportInfo {
   const entries = host.listCredentials()
@@ -285,6 +322,11 @@ function providerTransport(host: BootedHost): TransportInfo {
  * window. `providerId` scopes the row lookup. `credentialName` selects one
  * stored credential of the provider. `effort` must be a level of the model:
  * it is checked here, and the caller sets it on the core after the open.
+ * `files` says where the Read record of the session is. Its default is a new
+ * record in memory. This function makes the record after the last check, so a
+ * session that it refuses leaves no file. When a later step fails, this
+ * function removes the file. When the open or a step after it fails,
+ * `createSession` removes it.
  */
 export async function providerParts(
   host: BootedHost,
@@ -292,6 +334,7 @@ export async function providerParts(
   providerId?: string,
   credentialName?: string,
   effort?: string,
+  files: FileTrackingStoreOptions = { sid: randomUUID() },
 ): Promise<ModeSessionParts> {
   if (credentialName !== undefined && providerId === undefined) {
     throw new BackendError(
@@ -326,31 +369,38 @@ export async function providerParts(
     // and the login command. It holds no secret.
     throw new BackendError("auth_unavailable", authErrorText(error))
   }
-  // One executor per session: it carries the model context of this session,
-  // and it follows the model after a target change.
-  const tools = new LiveToolExecutor(host, { model: row.id, providerId: row.providerId })
-  return {
-    model: row.id,
-    contextWindow: row.contextWindow,
-    tools,
-    open: {
+  const store = new FileTrackingStore(files)
+  try {
+    // One executor per session: it carries the model context of this session,
+    // and it follows the model after a target change.
+    const tools = new LiveToolExecutor(host, { model: row.id, providerId: row.providerId }, store)
+    return {
       model: row.id,
-      providerId: row.providerId,
-      ...(credentialName !== undefined ? { credentialName } : {}),
-      // The core checks a credential name of a target change against the store too.
-      credentialNames: (provider) => credentialNamesOf(host, provider),
-      auth,
-      toolRegistry: host.toolRegistry,
-      toolExecutor: tools,
-      lifecycle: createLifecyclePort(host.loader.hooks()),
-      // B1: the runtime has no loader, so pass the loader's text providers.
-      syntheticTextProviders: host.loader.syntheticTextProviders(),
-      toolTextProviders: host.loader.toolTextProviders(),
-      // The one sideband API of the loader (design step 5): the session core
-      // renders the session context, turn hook policy, wrap-up and
-      // turn.willStop notes with it. Without it the core has NO_SIDEBAND.
-      sideband: host.loader.sideband(),
-    },
+      contextWindow: row.contextWindow,
+      tools,
+      files: store,
+      open: {
+        model: row.id,
+        providerId: row.providerId,
+        ...(credentialName !== undefined ? { credentialName } : {}),
+        // The core checks a credential name of a target change against the store too.
+        credentialNames: (provider) => credentialNamesOf(host, provider),
+        auth,
+        toolRegistry: host.toolRegistry,
+        toolExecutor: tools,
+        lifecycle: createLifecyclePort(host.loader.hooks()),
+        // B1: the runtime has no loader, so pass the loader's text providers.
+        syntheticTextProviders: host.loader.syntheticTextProviders(),
+        toolTextProviders: host.loader.toolTextProviders(),
+        // The one sideband API of the loader (design step 5): the session core
+        // renders the session context, turn hook policy, wrap-up and
+        // turn.willStop notes with it. Without it the core has NO_SIDEBAND.
+        sideband: host.loader.sideband(),
+      },
+    }
+  } catch (error) {
+    removeNewRecord(store)
+    throw error
   }
 }
 
@@ -448,6 +498,10 @@ export class RuntimeBackend implements SessionBackend {
         "model is required: pick a credential and model per session",
       )
     }
+    // A UUID: the same id names the session in the API, its transcript, its Read
+    // record, its net-dbg folder and the plugin identity. It never repeats across
+    // a restart, so a persisted session is never reused by a new one.
+    const id = randomUUID()
     const parts =
       this.host === undefined
         ? this.scriptedParts(input)
@@ -457,55 +511,63 @@ export class RuntimeBackend implements SessionBackend {
             input.providerId,
             input.credentialName,
             input.effort,
+            { sid: id, cwd: this.cwd, dir: this.persistDir },
           )
-    // A UUID: the same id names the session in the API, its transcript, its
-    // net-dbg folder and the plugin identity. It never repeats across a
-    // restart, so a persisted session is never reused by a new one.
-    const id = randomUUID()
-    const session = this.runtime.openSession({
-      id,
-      ...parts.open,
-      // Many sessions share this process and its plugin loader: each run
-      // gives the plugins the identity, target and token counters of THIS
-      // session, not the boot values of the process (core session scope).
-      pluginScope: { version: this.version },
-      // The web UI answers asks through `session.answer` (`answer()` below).
-      askUserFallback: "registry",
-      askDeadlineMs: ASK_DEADLINE_MS,
-      ...(this.retryCeilingMs !== undefined ? { retry: { ceilingMs: this.retryCeilingMs } } : {}),
-      ...(this.persistDir !== undefined
-        ? { persist: { dir: this.persistDir, cwd: this.cwd } }
-        : {}),
-    })
-    const core = session.agentCore()
-    // The open takes four fixed effort names. `providerParts` checked the level
-    // against the model, so set it here: a model can have other level names.
-    if (input.effort !== undefined && this.host !== undefined)
-      core.setEffort(input.effort, { by: "web_token" })
-    // The tools of THIS session follow the model of THIS session.
-    const { tools } = parts
-    if (tools !== undefined) {
-      core.onTargetChange(({ to }) => {
-        tools.target = { model: to.model, providerId: to.providerId }
-      })
-    }
-    const state: SessionState = {
-      summary: {
+    let session: Session | undefined
+    try {
+      session = this.runtime.openSession({
         id,
-        cwd: this.cwd,
-        mode: input.mode ?? "default",
-        contextWindow: parts.contextWindow,
-        createdAt: this.now(),
-      },
-      title: null,
-      runs: 0,
-      status: "idle",
-      session,
-      targetQueue: Promise.resolve(),
+        ...parts.open,
+        // Many sessions share this process and its plugin loader: each run
+        // gives the plugins the identity, target and token counters of THIS
+        // session, not the boot values of the process (core session scope).
+        pluginScope: { version: this.version },
+        // The web UI answers asks through `session.answer` (`answer()` below).
+        askUserFallback: "registry",
+        askDeadlineMs: ASK_DEADLINE_MS,
+        ...(this.retryCeilingMs !== undefined ? { retry: { ceilingMs: this.retryCeilingMs } } : {}),
+        ...(this.persistDir !== undefined
+          ? { persist: { dir: this.persistDir, cwd: this.cwd } }
+          : {}),
+      })
+      warnOpenError(session, parts.files)
+      const core = session.agentCore()
+      // The open takes four fixed effort names. `providerParts` checked the level
+      // against the model, so set it here: a model can have other level names.
+      if (input.effort !== undefined && this.host !== undefined)
+        core.setEffort(input.effort, { by: "web_token" })
+      // The tools of THIS session follow the model of THIS session.
+      const { tools } = parts
+      if (tools !== undefined) {
+        core.onTargetChange(({ to }) => {
+          tools.target = { model: to.model, providerId: to.providerId }
+        })
+      }
+      const state: SessionState = {
+        summary: {
+          id,
+          cwd: this.cwd,
+          mode: input.mode ?? "default",
+          contextWindow: parts.contextWindow,
+          createdAt: this.now(),
+        },
+        title: null,
+        runs: 0,
+        status: "idle",
+        session,
+        targetQueue: Promise.resolve(),
+      }
+      this.sessions.set(id, state)
+      this.liveSessionIds.add(id)
+      return this.summarize(state)
+    } catch (error) {
+      // No client gets this session. The close keeps the files of the core session.
+      if (!this.sessions.has(id)) {
+        removeNewRecord(parts.files)
+        session?.close()
+      }
+      throw error
     }
-    this.sessions.set(id, state)
-    this.liveSessionIds.add(id)
-    return this.summarize(state)
   }
 
   /**

@@ -14,6 +14,10 @@
  * target-change event of the session's own core. It reads no process-wide
  * state, so one session never changes the tools of an other session.
  *
+ * All the host executors of a session get the one Read record of the session
+ * (`FileTrackingStore`). So a Read before a target change still permits an
+ * `Edit` or a `Write` after it, and a Read of an other session never does.
+ *
  * Core reads two safety members on the executor of a session, so this wrapper
  * must have them. Without them, a model that repeats a failed call sends paid
  * requests with no limit:
@@ -25,6 +29,7 @@
  * @module backend/live-tool-executor
  */
 
+import type { FileTrackingStore } from "@minimal-agent/core/host-kit/file-tracking-store"
 import type { BootedHost } from "@minimal-agent/core/host-kit/host-boot"
 import type { ToolExecutorAdapter } from "@minimal-agent/core/host-kit/tool-executor-adapter"
 import type { ToolExecutor } from "@minimal-agent/core/sdk/ports"
@@ -86,6 +91,7 @@ export class LiveToolExecutor implements ToolExecutor {
   constructor(
     private readonly host: Pick<BootedHost, "toolExecutorFor">,
     target: ToolTarget,
+    private readonly fileTrackingStore: FileTrackingStore,
   ) {
     this.target = target
     this.current()
@@ -110,7 +116,10 @@ export class LiveToolExecutor implements ToolExecutor {
     const key = JSON.stringify([providerId, model])
     let executor = this.byTarget.get(key)
     if (executor === undefined) {
-      executor = this.host.toolExecutorFor(model, providerId === undefined ? {} : { providerId })
+      executor = this.host.toolExecutorFor(model, {
+        fileTrackingStore: this.fileTrackingStore,
+        ...(providerId === undefined ? {} : { providerId }),
+      })
       this.byTarget.set(key, executor)
     }
     return executor
