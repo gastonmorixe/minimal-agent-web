@@ -261,7 +261,9 @@ class Folder {
           typeof notice === "object" && notice !== null && "kind" in notice
             ? String(notice.kind)
             : "notice"
-        this.round?.notices.push(kind)
+        // A notice about the end of the turn comes after `turn_completed`.
+        const round = this.round ?? this.run?.rounds.at(-1)
+        round?.notices.push(kind)
         return
       }
       case "error":

@@ -22,7 +22,7 @@
 
 import { CircleCheckIcon, InfoIcon, LoaderCircleIcon, TerminalIcon } from "lucide-react"
 import * as React from "react"
-import type { AskUserData, ChatMessage, ChatPart } from "@/api/types.ts"
+import type { AskUserData, ChatMessage, ChatPart, NoticeData } from "@/api/types.ts"
 import { Button } from "@/components/ui/button"
 import { CodeBlock, CodeBlockContent } from "@/components/ui/code-block"
 import {
@@ -253,6 +253,36 @@ interface LiveActivity {
   retries?: ReadonlyMap<string, string> | undefined
 }
 
+/** The messages and characters that a summary does not have, as words. */
+function summaryLossText(notice: NoticeData): string {
+  const messages = Number(notice.omittedMessages)
+  const chars = Number(notice.missingChars)
+  const parts: string[] = []
+  if (messages > 0) parts.push(`${messages} older message${messages === 1 ? "" : "s"}`)
+  if (chars > 0) {
+    const where = messages > 0 ? "another" : "a"
+    parts.push(`${chars} character${chars === 1 ? "" : "s"} from the middle of ${where} message`)
+  }
+  return parts.join(" and ")
+}
+
+/** The text of a core notice: what a compaction did to the history, else the kind. */
+function noticeText(notice: NoticeData): string {
+  if (notice.kind === "compaction_failed") {
+    return "The automatic compaction got no complete summary. The history did not change, and the run continues."
+  }
+  const isSummaryCut = notice.kind === "summary_input_cut"
+  if (!isSummaryCut && notice.kind !== "context_cut_no_summary") return `Notice: ${notice.kind}`
+  const saved =
+    notice.transcriptSaved === true
+      ? "The server keeps the full transcript in its session file."
+      : "This session has no session file, so the older messages are not saved."
+  if (isSummaryCut) {
+    return `The history was too long for one summary. The model no longer sees ${summaryLossText(notice)}. ${saved}`
+  }
+  return `The context was full. The older messages were removed from the model's view with no summary. The model now gets the last messages only (${String(notice.keptMessages)}). ${saved}`
+}
+
 function ActivityPart({ part, streaming, retries }: LiveActivity & { part: ChatPart }) {
   switch (part.type) {
     case "reasoning":
@@ -260,7 +290,7 @@ function ActivityPart({ part, streaming, retries }: LiveActivity & { part: ChatP
     case "dynamic-tool":
       return <ToolLine part={part} streaming={streaming} retry={retries?.get(part.toolCallId)} />
     case "data-notice":
-      return <NoteLine>Notice: {part.data.kind}</NoteLine>
+      return <NoteLine>{noticeText(part.data)}</NoteLine>
     case "data-usage": {
       const text = quotaText(part.data)
       return text === null ? null : <NoteLine>{text}</NoteLine>

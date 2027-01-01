@@ -138,6 +138,7 @@ export interface StatusData {
   attempt?: number
   nextDelayMs?: number
   cause?: string
+  detail?: string
   resetAt?: number
 }
 

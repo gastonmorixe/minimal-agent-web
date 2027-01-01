@@ -154,10 +154,10 @@ export interface RuntimeBackendOptions {
    */
   liveSessionIds?: Set<string>
   /**
-   * Retry backoff ceiling for every session, in ms. Default
-   * {@link DEFAULT_RETRY_CEILING_MS}: core's own default (60 s) is tuned for
-   * a real network call, far too slow for the scripted "retry" / "quota"
-   * demo scripts to stay interactive. Lower further for fast tests.
+   * Retry backoff ceiling for every session, in ms, in both modes. Default in
+   * provider mode: none, so core uses its own default (60 s), which is tuned
+   * for a real network call. Default in scripted mode:
+   * {@link SCRIPTED_RETRY_CEILING_MS}. Lower it for fast tests.
    */
   retryCeilingMs?: number
   /** Clock for entry timestamps. Default `Date.now`. */
@@ -172,8 +172,12 @@ export interface RuntimeBackendOptions {
 /** Scripted mode only. Placeholder credentials: the scripted transport never reads them. */
 const PLACEHOLDER_AUTH = { type: "api-key" as const, token: "unused-scripted-transport" }
 
-/** Default {@link RuntimeBackendOptions.retryCeilingMs}: fast enough to stay interactive. */
-export const DEFAULT_RETRY_CEILING_MS = 300
+/**
+ * Scripted mode only. Default {@link RuntimeBackendOptions.retryCeilingMs}: the
+ * "retry" demo stays interactive. Never the default of a real session: a 429
+ * with no `Retry-After` would then flood the provider.
+ */
+export const SCRIPTED_RETRY_CEILING_MS = 300
 
 /** Scripted mode only. A model id with no registry entry behind it: the scripted transport answers regardless. */
 export const SCRIPTED_MODEL = "scripted-test-model"
@@ -440,7 +444,8 @@ export class RuntimeBackend implements SessionBackend {
     this.persistDir = options.persistDir
     this.liveSessionIds = options.liveSessionIds ?? new Set()
     this.cwd = process.cwd()
-    this.retryCeilingMs = options.retryCeilingMs ?? DEFAULT_RETRY_CEILING_MS
+    this.retryCeilingMs =
+      options.retryCeilingMs ?? (options.host === undefined ? SCRIPTED_RETRY_CEILING_MS : undefined)
     this.now = options.now ?? Date.now
     this.version = options.version ?? ""
     // A plugin (the sub-agents supervisor) emits `prompt.inject` with the id of

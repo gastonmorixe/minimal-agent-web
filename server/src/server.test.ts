@@ -298,6 +298,41 @@ describe("main.ts", () => {
     expect(err).not.toContain("no provider")
   })
 
+  for (const value of ["0", "-5", "1s", "NaN"]) {
+    test(`refuses MA_WEB_RETRY_CEILING_MS=${value} at the start`, async () => {
+      const child = runMain({ MA_WEB_RETRY_CEILING_MS: value })
+      // Ends at the banner too, so a server that starts does not hang the test.
+      const out = await readBanner(child)
+      if (out.includes("open ")) child.kill()
+      expect(out).not.toContain("open ")
+      expect(await child.exited).toBe(2)
+      const err = await new Response(child.stderr).text()
+      expect(err).toContain("MA_WEB_RETRY_CEILING_MS must be a number of milliseconds above 0")
+      expect(err).toContain(JSON.stringify(value))
+    })
+  }
+
+  test("refuses a bad MA_WEB_RETRY_CEILING_MS in provider mode, before the boot", async () => {
+    // An empty home: a boot would fail with its own message.
+    const home = join(root, "ceiling-home")
+    mkdirSync(home, { recursive: true })
+    const child = runMain({ ...hermeticBootEnv(home), MA_WEB_RETRY_CEILING_MS: "0" })
+    expect(await child.exited).toBe(2)
+    const err = await new Response(child.stderr).text()
+    expect(err).toContain("MA_WEB_RETRY_CEILING_MS must be a number of milliseconds above 0")
+    expect(err).not.toContain("boot failed")
+  })
+
+  for (const value of ["", "300"]) {
+    test(`starts with MA_WEB_RETRY_CEILING_MS=${JSON.stringify(value)}`, async () => {
+      const child = runMain({ MA_WEB_RETRY_CEILING_MS: value })
+      const out = await readBanner(child)
+      child.kill()
+      await child.exited
+      expect(out).toContain("open ")
+    })
+  }
+
   test("prints the app URL with a fresh random token in the fragment only", async () => {
     const child = runMain({ MA_WEB_TOKEN: "" })
     const out = await readBanner(child)

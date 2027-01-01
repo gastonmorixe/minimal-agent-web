@@ -30,8 +30,10 @@
  * - `MA_WEB_APP_URL`: the app URL to print (the Vite URL in development).
  * - `MA_WEB_SCRIPT_STEP_MS`: scripted mode only. Real time between scripted
  *   transport steps (default 15).
- * - `MA_WEB_RETRY_CEILING_MS`: retry/quota-wait backoff ceiling, in ms
- *   (default 300 — see `backend/runtime-backend.ts`'s `DEFAULT_RETRY_CEILING_MS`).
+ * - `MA_WEB_RETRY_CEILING_MS`: retry backoff ceiling, in ms, in both modes.
+ *   Default: core's own default (60 s), and 300 in scripted mode (see
+ *   `backend/runtime-backend.ts`'s `SCRIPTED_RETRY_CEILING_MS`). A value that
+ *   is not a finite number above 0 stops the start with exit 2.
  * - `MINIMAL_AGENT_BIN`: the command that starts another agent process (the
  *   sub-agents plugin). Published at start when unset: the sibling CLI
  *   checkout, so a worker is a CLI process, not a second web server.
@@ -91,6 +93,22 @@ const INSTALL_DIR = join(import.meta.dir, "..", "..")
 function numberFromEnv(name: string): number | undefined {
   const value = process.env[name]
   return value === undefined || value === "" ? undefined : Number(value)
+}
+
+/**
+ * `MA_WEB_RETRY_CEILING_MS`, or `undefined` when it is absent or empty. Any
+ * other value must be a finite number above 0: a ceiling of 0 or `NaN` would
+ * remove the wait between two retries. Exits 2 on a bad value.
+ */
+function retryCeilingFromEnv(): number | undefined {
+  const name = "MA_WEB_RETRY_CEILING_MS"
+  const value = numberFromEnv(name)
+  if (value === undefined || (Number.isFinite(value) && value > 0)) return value
+  return fail(
+    `${name} must be a number of milliseconds above 0, for example 300 ` +
+      `(got ${JSON.stringify(process.env[name])}). Unset it for the default.`,
+    2,
+  )
 }
 
 /** The dir name of the dev-time plugins checkout next to this repo. */
@@ -242,7 +260,7 @@ const persistDir = process.env.MA_WEB_PERSIST_DIR || undefined
 // is made here and given to both: the backend fills it, and the host boot
 // reads it as its `isOwnedSession` rule.
 const liveSessionIds = new Set<string>()
-const retryCeilingMs = numberFromEnv("MA_WEB_RETRY_CEILING_MS")
+const retryCeilingMs = retryCeilingFromEnv()
 const scriptStepDelayMs = numberFromEnv("MA_WEB_SCRIPT_STEP_MS")
 const backend = new RuntimeBackend({
   version: VERSION,

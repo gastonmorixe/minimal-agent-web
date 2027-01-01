@@ -39,7 +39,8 @@ export function statusText(status: StatusData): string {
       return status.toolName === undefined ? "Running a tool" : `Running ${status.toolName}`
     case "retrying": {
       const wait = status.nextDelayMs === undefined ? "" : ` in ${seconds(status.nextDelayMs)}`
-      const cause = status.cause === undefined ? "" : ` (${status.cause})`
+      const why = status.detail === "empty_reply" ? "the server sent an empty reply" : status.cause
+      const cause = why === undefined ? "" : ` (${why})`
       return `Retrying${wait}, attempt ${(status.attempt ?? 0) + 1}${cause}`
     }
     case "waiting_for_quota":
