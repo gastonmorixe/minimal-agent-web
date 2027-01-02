@@ -290,6 +290,17 @@ function ActivityPart({ part, streaming, retries }: LiveActivity & { part: ChatP
     case "dynamic-tool":
       return <ToolLine part={part} streaming={streaming} retry={retries?.get(part.toolCallId)} />
     case "data-notice":
+      if (part.data.kind === "reply_empty") {
+        return (
+          <NoteLine>
+            <span className="whitespace-normal">
+              {part.data.afterTools === true
+                ? "The model ended the turn after its tool calls with no final answer. Completed tool calls and file changes remain."
+                : "The model ended its reply with no answer. Send the message again, or change it."}
+            </span>
+          </NoteLine>
+        )
+      }
       return <NoteLine>{noticeText(part.data)}</NoteLine>
     case "data-usage": {
       const text = quotaText(part.data)

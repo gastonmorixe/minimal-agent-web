@@ -33,6 +33,18 @@ test("a failed automatic compaction says that the history did not change", () =>
   expect(render(data)).toContain("The history did not change")
 })
 
+test("an empty reply suggests a manual retry only when no tools ran", () => {
+  const plain = render({ kind: "reply_empty", severity: "warn", afterTools: false })
+  expect(plain).toContain(
+    "The model ended its reply with no answer. Send the message again, or change it.",
+  )
+  const tools = render({ kind: "reply_empty", severity: "info", afterTools: true })
+  expect(tools).toContain(
+    "after its tool calls with no final answer. Completed tool calls and file changes remain.",
+  )
+  expect(tools).not.toContain("Send the message again")
+})
+
 test("each other notice shows its kind", () => {
   expect(render({ kind: "max_tokens_capped" })).toContain("Notice: max_tokens_capped")
 })
